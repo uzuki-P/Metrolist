@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.StatFs
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -70,6 +71,8 @@ import com.metrolist.android.utils.AppIcon
 import com.metrolist.android.utils.IconUtils
 import com.metrolist.android.utils.QuickFontManager
 import com.metrolist.android.utils.SentryManager
+import com.metrolist.android.utils.launchSafely
+import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.android.viewmodels.HomeViewModel
 import com.metrolist.android.viewmodels.SearchViewModel
 import com.metrolist.shared.generated.resources.Res
@@ -251,7 +254,7 @@ fun SettingsScreen(
                 title = stringResource(Res.string.app_font_choose),
                 description = if (hasCustomFont) SharedPreferences.shared.androidCustomFontName else importCustomFontLabel,
                 onClick = {
-                    fontPicker.launch(arrayOf("*/*"))
+                    fontPicker.launchSafely(context, arrayOf("*/*"))
                 },
             ),
         )
@@ -318,7 +321,7 @@ fun SettingsScreen(
                     }
                 val animatedCoverCacheSize = withContext(Dispatchers.IO) { CanvasCache.get(context).sizeBytes() }
                 totalCacheSize = songCacheSize + imageCacheSize + downloadSize + animatedCoverCacheSize
-                freeStorageSize = withContext(Dispatchers.IO) { context.filesDir.usableSpace }
+                freeStorageSize = withContext(Dispatchers.IO) { StatFs(context.filesDir.path).availableBytes }
             } finally {
                 isCalculatingCacheSize = false
             }
@@ -381,7 +384,7 @@ fun SettingsScreen(
             }
         }
         val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
-        if (fallback.resolveActivity(context.packageManager) != null) context.startActivity(fallback)
+        context.startActivitySafely(fallback)
     }
 
     Box(Modifier.fillMaxSize()) {

@@ -38,6 +38,7 @@ enum class SettingsPageId {
     LYRICS,
     PRIVACY,
     ANDROID_AUTO,
+    CAR_LIGHTS,
     FONTS,
     PLAYER_STYLE,
     PLAYER_ARTWORK,
@@ -240,6 +241,13 @@ enum class SettingsTone {
     NEUTRAL,
 }
 
+@Composable
+fun buildSettingsGroups(content: @Composable SettingsPageRegistryBuilder.() -> Unit): List<SettingsGroupRegistration> {
+    val builder = SettingsPageRegistryBuilder()
+    builder.content()
+    return builder.build()
+}
+
 class SettingsPageRegistryBuilder internal constructor() {
     private val groups = mutableListOf<SettingsGroupRegistration>()
 
@@ -255,6 +263,10 @@ class SettingsPageRegistryBuilder internal constructor() {
         val builder = SettingsGroupRegistryBuilder(id, title, description, enabled, footer)
         builder.content()
         groups += builder.build()
+    }
+
+    fun groups(registrations: List<SettingsGroupRegistration>) {
+        groups.addAll(registrations)
     }
 
     internal fun build(): List<SettingsGroupRegistration> = groups.toList()
@@ -469,13 +481,14 @@ internal class SettingsUiRegistryBuilder {
         subtitle: String? = null,
         icon: ImageVector,
         tone: SettingsTone,
+        searchTerms: List<String> = emptyList(),
         content: @Composable SettingsPageRegistryBuilder.() -> Unit,
     ) {
         val builder = SettingsPageRegistryBuilder()
         builder.content()
         val groups = builder.build()
         val orderedGroups = remember(id, groups) { groups.prioritized(id) }
-        pages += SettingsPageRegistration(id, title, subtitle, icon, tone, orderedGroups)
+        pages += SettingsPageRegistration(id, title, subtitle, icon, tone, orderedGroups, searchTerms = searchTerms)
     }
 
     fun customPage(

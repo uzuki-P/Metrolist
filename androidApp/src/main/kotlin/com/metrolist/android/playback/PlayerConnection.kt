@@ -29,6 +29,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.playback.MusicQueue
+import com.metrolist.shared.playback.MusicQueueEntry
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.MusicQueueState
 import com.metrolist.shared.playback.PlaybackSeekSource
@@ -36,11 +37,13 @@ import com.metrolist.shared.playback.PlayerSession
 import com.metrolist.shared.playback.QUEUE_SOURCE_ADDED_MANUALLY
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.SleepTimerState
+import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.isRecommendationGeneratedQueueSource
 import com.metrolist.shared.playback.isRecommendedQueueSource
 import com.metrolist.shared.playback.shouldPlayAfterSongChange
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.MusicVideoQuality
+import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.utils.normalizePlaybackTempo
@@ -59,10 +62,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -188,6 +193,7 @@ class PlayerConnection(
     private val scope: CoroutineScope,
 ) : PlayerSession {
     internal fun playFromSearch(request: VoiceSearchRequest) {
+        Settings.shared.pendingContinuePlayback = false
         if (deferUntilConnected { playFromSearch(request) }) return
         cancelPlaylistRequest()
         musicService?.playFromSearch(request)
@@ -236,6 +242,12 @@ class PlayerConnection(
     private val _isConnected = MutableStateFlow(false)
     override val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val playlistPageState: Flow<PlaylistPage?> =
+        _isConnected.flatMapLatest { connected ->
+            if (connected) musicService?.playlistPageState ?: flowOf(null) else flowOf(null)
+        }
+
     private val _currentSong = MutableStateFlow<SongItem?>(null)
     override val currentSong: StateFlow<SongItem?> = _currentSong.asStateFlow()
     private val listenTogetherPlaybackRequestsState =
@@ -261,6 +273,9 @@ class PlayerConnection(
     private val _bufferedPosition = MutableStateFlow(0L)
     override val bufferedPosition: StateFlow<Long> = _bufferedPosition.asStateFlow()
 
+    // Kept with the resource it describes, so a new track never shows the stored share of the previous one.
+    private var storedSong: Pair<PlaybackResource, Float>? = null
+
     private val _duration = MutableStateFlow(0L)
     override val duration: StateFlow<Long> = _duration.asStateFlow()
 
@@ -281,7 +296,10 @@ class PlayerConnection(
     private val _queueSnapshot = MutableStateFlow(MusicQueueSnapshot())
     val queueSnapshot: StateFlow<MusicQueueSnapshot> = _queueSnapshot.asStateFlow()
     private val _queueState = MutableStateFlow(MusicQueueState())
-    override val queueState: StateFlow<MusicQueueState> = _queueState.asStateFlow()
+    override val queueState: StateFlow<MusicQueueState> =
+        combine(_queueState, playlistPageState) { queue, page ->
+            queue.copy(hasQueueContinuation = page?.hasMore == true)
+        }.stateIn(scope, SharingStarted.Eagerly, _queueState.value)
 
     private val _currentMediaItemIndex = MutableStateFlow(-1)
     override val currentMediaItemIndex: StateFlow<Int> = _currentMediaItemIndex.asStateFlow()
@@ -356,20 +374,24 @@ class PlayerConnection(
                 song?.isLive == true || _currentPlaybackResource.value?.isLive == true,
             )
         }.stateIn(scope, SharingStarted.Eagerly, true)
-    val canSkipNext: StateFlow<Boolean> =
+    override val canSkipNext: StateFlow<Boolean> =
         combine(
-            _isConnected,
-            AndroidDeviceConnect.manager.remote.state,
-            _queueSnapshot,
+            combine(
+                _isConnected,
+                AndroidDeviceConnect.manager.remote.state,
+                _queueSnapshot,
+            ) { isConnected, deviceConnectState, queue -> Triple(isConnected, deviceConnectState, queue) },
             _repeatMode,
             AndroidListenTogetherManager.isGuestPlaybackLockedFlow,
-        ) { isConnected, deviceConnectState, queue, repeatMode, isPlaybackLocked ->
+            playlistPageState,
+        ) { (isConnected, deviceConnectState, queue), repeatMode, isPlaybackLocked, playlistPage ->
             canSkipToNext(
                 isConnected || queue.displayedItems.isNotEmpty(),
                 deviceConnectState.sessionId != null,
                 queue,
                 repeatMode,
                 isPlaybackLocked,
+                hasPlaylistContinuation = playlistPage?.hasMore == true,
             )
         }.stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -387,6 +409,9 @@ class PlayerConnection(
     private var bindingRequested = false
     private var connectionJob: Job? = null
     private var previewJob: Job? = null
+    private var previewWriterRevision: Long? = null
+    private var previewStateRevision: String? = null
+    private var pendingDismissContinuePlayback = false
     private var observationScope: CoroutineScope? = null
 
     private fun deferUntilConnected(command: () -> Unit): Boolean {
@@ -487,9 +512,22 @@ class PlayerConnection(
                 }
             }
         }
+        if (!MusicService.running.value) {
+            Settings.shared.pendingContinuePlayback = false
+        }
+        refreshPersistedPreview()
+    }
+
+    fun refreshPersistedPreview() {
+        if (bindingRequested || musicService != null || MusicService.running.value) return
+        if (!Settings.shared.persistentQueue) {
+            Settings.shared.pendingContinuePlayback = false
+            return
+        }
+        if (previewJob?.isActive == true) return
+        val writerRevision = MusicService.playbackPersistenceRevision()
         previewJob =
             scope.launch {
-                if (bindingRequested || !Settings.shared.persistentQueue) return@launch
                 val restored =
                     withContext(Dispatchers.IO) {
                         runCatching {
@@ -499,8 +537,10 @@ class PlayerConnection(
                                 .restoredPlaybackState(Settings.shared.rememberShuffleAndRepeat, BlockedContent.snapshot()::isBlocked)
                         }.onFailure { Timber.w(it, "Could not restore playback preview") }.getOrNull()
                     } ?: return@launch
-                if (bindingRequested || musicService != null) return@launch
+                if (bindingRequested || musicService != null || MusicService.running.value) return@launch
                 val (state, snapshot) = restored
+                previewWriterRevision = writerRevision
+                previewStateRevision = state.revision
                 _queueSnapshot.value = snapshot
                 _queueSongs.value = snapshot.displayedItems
                 _currentMediaItemIndex.value = snapshot.currentIndex
@@ -511,15 +551,71 @@ class PlayerConnection(
                 _shuffleModeEnabled.value = snapshot.isShuffled
                 _repeatMode.value = if (Settings.shared.rememberShuffleAndRepeat) state.repeatMode else Player.REPEAT_MODE_OFF
                 _volume.value = state.volume
-                Settings.shared.pendingContinuePlayback = Settings.shared.promptContinuePlayback && song != null
+                val resumeMode = Settings.shared.resumeOnOpenMode
+                Settings.shared.pendingContinuePlayback =
+                    resumeMode != ResumeOnOpenMode.NOTHING && state.playWhenReady && song != null
+                if (resumeMode == ResumeOnOpenMode.NOTHING && state.playWhenReady) {
+                    consumePersistedPlayWhenReady(writerRevision, state.revision)
+                }
                 updateProgress()
                 _currentSong.value = song
             }
     }
 
+    fun clearPendingContinuePlayback(consumePersistedState: Boolean = true) {
+        Settings.shared.pendingContinuePlayback = false
+        if (!consumePersistedState) {
+            pendingDismissContinuePlayback = false
+            return
+        }
+        val service = musicService
+        if (service != null) {
+            pendingDismissContinuePlayback = false
+            service.savePlaybackState()
+        } else if (bindingRequested || MusicService.running.value) {
+            pendingDismissContinuePlayback = true
+        } else {
+            pendingDismissContinuePlayback = true
+            val writerRevision = previewWriterRevision ?: return
+            consumePersistedPlayWhenReady(writerRevision, previewStateRevision)
+        }
+    }
+
+    private fun consumePersistedPlayWhenReady(
+        expectedWriterRevision: Long,
+        expectedStateRevision: String?,
+    ) {
+        scope.launch(Dispatchers.IO) {
+            val consumed =
+                MusicService.consumePersistedPlayWhenReady(
+                    expectedWriterRevision = expectedWriterRevision,
+                    expectedStateRevision = expectedStateRevision,
+                    shouldCommit = { musicService == null && !bindingRequested },
+                )
+            if (consumed) {
+                withContext(Dispatchers.Main) {
+                    if (musicService == null && !bindingRequested && !MusicService.running.value) {
+                        pendingDismissContinuePlayback = false
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeService(service: MusicService) {
         val scope = checkNotNull(observationScope)
         val player = service.player
+        if (pendingDismissContinuePlayback) {
+            pendingDismissContinuePlayback = false
+            scope.launch {
+                service.awaitPlaybackRestore()
+                if (!player.wantsPlayback) {
+                    Settings.shared.pendingContinuePlayback = false
+                    service.savePlaybackState()
+                }
+            }
+        }
         updatePlaybackState(player.playbackState)
         player.addPlayerListener(readinessListener)
         wantsPlaybackMutableState.value = player.wantsPlayback
@@ -623,6 +719,31 @@ class PlayerConnection(
                 updateProgress()
             }
         }
+        // A stored song can play to its end offline, so its buffered track runs past the player's own buffer.
+        scope.launch {
+            player.currentPlaybackResource
+                .flatMapLatest { resource ->
+                    when {
+                        resource == null -> {
+                            flowOf(0f)
+                        }
+
+                        resource.profileId == CACHED_AUDIO_PROFILE_ID -> {
+                            flowOf(1f)
+                        }
+
+                        // A partial capture is neither contiguous nor measured in playback time, so only a complete one counts.
+                        else -> {
+                            cacheableAudioResource(resource)?.let(DirectPlaybackCache::coverage)?.map { if (it >= 1f) 1f else 0f }
+                                ?: flowOf(0f)
+                        }
+                    }.map { fraction -> resource?.let { it to fraction } }
+                }.distinctUntilChanged()
+                .collect {
+                    storedSong = it
+                    updateProgress()
+                }
+        }
         scope.launch {
             player.loadError.collect { _loadError.value = it }
         }
@@ -662,11 +783,17 @@ class PlayerConnection(
         if (dur > 0) {
             _progress.value = (_currentPosition.value.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
             val inVideoMode = _isVideoModeActive.value || _isVideoViewerVisible.value
+            val buffered = (_bufferedPosition.value.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
             _bufferedProgress.value =
-                if (inVideoMode) {
-                    (_bufferedPosition.value.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
+                when {
+                    inVideoMode -> buffered
+
+                    // A cast receiver streams on its own, so this phone's buffer and stored audio say nothing about it.
+                    _castState.value.isConnected -> 0f
+
+                    // In audio mode the buffered track shows how far the song plays without the network: the player's buffer,
+                    // or all of it once the song is stored.
+                    else -> maxOf(buffered, storedSong?.takeIf { it.first === _currentPlaybackResource.value }?.second ?: 0f)
                 }
         } else {
             _progress.value = 0f
@@ -680,6 +807,7 @@ class PlayerConnection(
         startPositionMs: Long = 0L,
         startVideo: Boolean = false,
     ) {
+        Settings.shared.pendingContinuePlayback = false
         if (song.isUnavailable) return
         cancelPlaylistRequest()
         if (AndroidListenTogetherManager.isGuestPlaybackLocked) {
@@ -901,6 +1029,7 @@ class PlayerConnection(
         songsOnly: Boolean = false,
         startVideo: Boolean = false,
     ) {
+        Settings.shared.pendingContinuePlayback = false
         if (songs.any { it.isUnavailable }) {
             val queue = MusicQueue().apply { setQueue(songs, startIndex) }
             if (queue.items.value.isNotEmpty()) {
@@ -1027,7 +1156,23 @@ class PlayerConnection(
         }
     }
 
+    fun play() {
+        pendingDismissContinuePlayback = false
+        Settings.shared.pendingContinuePlayback = false
+        if (deferUntilConnected { play() }) return
+        if (AndroidListenTogetherManager.isGuestPlaybackLocked) return
+        if (AndroidDeviceConnect.intercept(DcPlaybackCommand(DcPlaybackAction.PLAY), expectedQueue = _queueSnapshot.value)) return
+        val service = musicService ?: return
+        if (_castState.value.isConnected) {
+            if (!_castState.value.isPlaying) service.toggleCastPlayback()
+        } else if (!service.player.wantsPlayback && !service.player.retryPendingQueuePlayback()) {
+            service.player.resume()
+        }
+    }
+
     override fun togglePlayPause() {
+        pendingDismissContinuePlayback = false
+        Settings.shared.pendingContinuePlayback = false
         if (deferUntilConnected { togglePlayPause() }) return
         if (AndroidListenTogetherManager.isGuestPlaybackLocked) return
         val action =
@@ -1618,6 +1763,11 @@ class PlayerConnection(
     }
 
     override fun currentPositionMs(): Long = musicService?.player?.getRealtimePositionMs() ?: _currentPosition.value
+
+    override fun currentQueueEntry(): MusicQueueEntry? {
+        val queue = musicService?.player?.queueState?.value ?: _queueState.value
+        return queue.entries.getOrNull(queue.currentIndex)
+    }
 
     fun currentQueueIndex(): Int? = _currentMediaItemIndex.value.takeIf { it >= 0 }
 

@@ -25,6 +25,11 @@ jobs:
       - name: Set timezone
         run: tzutil /s "SE Asia Standard Time"
 
+      - name: Prepare desktop FFmpeg
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: windows-x86_64
+
       - name: Prepare CI Gradle
         uses: ./.github/actions/prepare-ci-gradle
         with:

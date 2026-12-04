@@ -16,6 +16,8 @@ data class MusicQueueEntry(
 data class MusicQueueState(
     val entries: List<MusicQueueEntry> = emptyList(),
     val currentIndex: Int = -1,
+    val playbackQueueSize: Int = entries.size,
+    val hasQueueContinuation: Boolean = false,
 )
 
 class MusicQueue {
@@ -142,8 +144,6 @@ class MusicQueue {
     fun getPrevious(): SongItem? = skipTo(_currentIndex.value - 1)
 
     fun previous(): SongItem? = getPrevious()
-
-    fun peekPrevious(): SongItem? = _items.value.getOrNull(_currentIndex.value - 1)
 
     fun hasPrevious(): Boolean = _currentIndex.value > 0
 

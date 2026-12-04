@@ -70,6 +70,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
     val selectedThemeMode = settings.themeMode
     val paletteChoices =
         listOf(
+            SettingsChoice(ThemePaletteStyle.DYNAMIC.name, stringResource(Res.string.theme_palette_dynamic)),
             SettingsChoice(ThemePaletteStyle.TONAL_SPOT.name, stringResource(Res.string.theme_palette_tonal_spot)),
             SettingsChoice(ThemePaletteStyle.VIBRANT.name, stringResource(Res.string.theme_palette_vibrant)),
             SettingsChoice(ThemePaletteStyle.EXPRESSIVE.name, stringResource(Res.string.expressive_style)),
@@ -172,6 +173,14 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                     description = stringResource(Res.string.settings_fonts_overview),
                 )
             }
+        }
+        group("listAppearance", stringResource(Res.string.appearance_misc)) {
+            switch(
+                id = "multilineSongTitles",
+                title = stringResource(Res.string.multiline_song_titles),
+                description = stringResource(Res.string.multiline_song_titles_description),
+                checked = settings.multilineSongTitles,
+            ) { settings.multilineSongTitles = it }
         }
         if (host.platform == SettingsPlatform.DESKTOP) {
             group("libraryGrid", stringResource(Res.string.library)) {
@@ -336,6 +345,12 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                         ),
                     checked = settings.desktopTrayToggleOnClick,
                 ) { settings.desktopTrayToggleOnClick = it }
+                switch(
+                    id = "showTaskbarProgress",
+                    title = stringResource(Res.string.desktop_show_taskbar_progress),
+                    description = stringResource(Res.string.desktop_show_taskbar_progress_desc),
+                    checked = settings.showTaskbarProgress,
+                ) { settings.showTaskbarProgress = it }
             }
         }
         if (host.platform != SettingsPlatform.DESKTOP) {
@@ -651,14 +666,14 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                         description = stringResource(Res.string.settings_player_control_summary),
                     ) { settings.showPlayerCastButton = it }
                     videoPlaybackSettings(host)
-                    switch(
-                        id = "showPlayerVideoButton",
-                        title = stringResource(Res.string.show_player_video_button),
-                        checked = settings.showPlayerVideoButton,
-                        enabled = settings.musicVideoPlaybackEnabled,
-                        description = stringResource(Res.string.settings_player_control_summary),
-                    ) { settings.showPlayerVideoButton = it }
                 }
+                switch(
+                    id = "showPlayerVideoButton",
+                    title = stringResource(Res.string.show_player_video_button),
+                    checked = settings.showPlayerVideoButton,
+                    enabled = settings.musicVideoPlaybackEnabled,
+                    description = stringResource(Res.string.settings_player_control_summary),
+                ) { settings.showPlayerVideoButton = it }
 
                 if (host.platform != SettingsPlatform.DESKTOP) {
                     choice(
@@ -682,6 +697,16 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                     choices = playerTypeChoices,
                     selectedChoiceId = selectedPlayerType.name,
                 ) { settings.playerType = PlayerType.valueOf(it) }
+                // The desktop player has its own layout.
+                if (host.platform != SettingsPlatform.DESKTOP) {
+                    switch(
+                        id = "playerActionsAtBottom",
+                        title = stringResource(Res.string.player_actions_at_bottom),
+                        description = stringResource(Res.string.player_actions_at_bottom_description),
+                        checked = settings.playerActionsAtBottom,
+                        enabled = selectedPlayerType != PlayerType.CLASSIC,
+                    ) { settings.playerActionsAtBottom = it }
+                }
                 if (host.platform != SettingsPlatform.DESKTOP) {
                     switch(
                         id = "immersivePlayer",
@@ -737,7 +762,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 }
                 inlineSlider(
                     id = "sliderThickness",
-                    enabled = selectedSliderStyle != SliderStyle.DEFAULT,
+                    enabled = !selectedSliderStyle.isStock,
                     title = stringResource(Res.string.slider_track_thickness),
                     valueLabel = settings.sliderTrackThicknessDp.roundToInt().toString(),
                     value = settings.sliderTrackThicknessDp.coerceIn(2f, 10f),

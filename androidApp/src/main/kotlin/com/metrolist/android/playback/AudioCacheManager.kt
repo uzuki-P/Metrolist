@@ -8,6 +8,7 @@ package com.metrolist.android.playback
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteFullException
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -178,6 +179,9 @@ internal fun cacheableAudioResource(
 
 internal fun playbackCaptureDirectory(context: Context): File = File(context.cacheDir, "playback-tee")
 
+// The bytes playback captures may take for a song cache limit in megabytes, where a negative limit means unlimited.
+internal fun playbackCaptureBudgetBytes(cacheSizeMb: Int): Long = if (cacheSizeMb < 0) 512L * 1024 * 1024 else cacheSizeMb * 1024L * 1024L
+
 internal fun requireDownloadableAudioResource(resource: PlaybackResource) {
     if (resource.isSabr) return
     if (!resource.isDirectFile || !resource.url.startsWith("https://", ignoreCase = true)) {
@@ -319,7 +323,13 @@ class AudioCacheManager(
                 return@withContext null
             }
 
-            if (touch) database.dao().touchCachedAudio(songId, System.currentTimeMillis(), System.currentTimeMillis() - 60_000L)
+            if (touch) {
+                try {
+                    database.dao().touchCachedAudio(songId, System.currentTimeMillis(), System.currentTimeMillis() - 60_000L)
+                } catch (e: SQLiteFullException) {
+                    Timber.tag(TAG).w(e, "Could not update cached audio access time")
+                }
+            }
             cachedPlaybackResource(song, entry, fileSize)
         }
 
@@ -594,11 +604,15 @@ class AudioCacheManager(
 
     suspend fun repairDownloadedArtwork() =
         withContext(Dispatchers.IO) {
-            database.dao().cachedAudioByLastAccessed(KIND_DOWNLOAD).forEach { candidate ->
-                storageLock.song(candidate.songId) {
-                    val entry = database.dao().cachedAudio(candidate.songId)
-                    if (entry?.kind == KIND_DOWNLOAD) downloadedArtwork.retain(entry.thumbnailUrl)
+            try {
+                database.dao().cachedAudioByLastAccessed(KIND_DOWNLOAD).forEach { candidate ->
+                    storageLock.song(candidate.songId) {
+                        val entry = database.dao().cachedAudio(candidate.songId)
+                        if (entry?.kind == KIND_DOWNLOAD) downloadedArtwork.retain(entry.thumbnailUrl)
+                    }
                 }
+            } catch (e: SQLiteFullException) {
+                Timber.tag(TAG).w(e, "Downloaded artwork repair deferred because storage is full")
             }
         }
 
@@ -1422,11 +1436,18 @@ class AudioCacheManager(
         if ((file.parentFile?.usableSpace ?: 0L) <= bytes + MIN_FREE_SPACE_BYTES) throw InsufficientAudioStorageException()
     }
 
+    // A nonzero limit keeps the captures that fit it and lets the caching under way publish, so the song that plays still
+    // reaches the cache. Disabling the cache stops both, like clearing it does.
     suspend fun enforceCacheLimit() =
         withContext(Dispatchers.IO) {
-            cacheGeneration.incrementAndGet()
+            val limit = Settings.shared.maxSongCacheSize
             sabrPlaybackCache.clear()
-            DirectPlaybackCache.clear(playbackCaptureDirectory(context))
+            if (limit == 0) {
+                cacheGeneration.incrementAndGet()
+                DirectPlaybackCache.clear(playbackCaptureDirectory(context))
+            } else {
+                DirectPlaybackCache.retainWithin(playbackCaptureBudgetBytes(limit))
+            }
             evictIfNeeded()
         }
 

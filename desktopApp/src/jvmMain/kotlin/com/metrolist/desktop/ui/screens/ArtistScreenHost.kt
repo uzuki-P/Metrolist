@@ -42,6 +42,7 @@ import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.playback.fullArtistShelfQueue
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.ui.components.CollectionPreviews
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.menu.contextMenuAnchor
@@ -130,6 +131,11 @@ fun ArtistScreenHost() {
     ) {
         ArtistState.refreshAppleMusicArtwork()
     }
+    val likedSongIds by SongLikeState.likedSongIdsForDisplay.collectAsState(
+        remember {
+            SongLikeState.likedSongsForDisplay.mapTo(hashSetOf()) { it.id }
+        },
+    )
     ArtistScreen(
         artist = displayArtist,
         artistId = artistId,
@@ -164,9 +170,9 @@ fun ArtistScreenHost() {
                 itemMenu.open()
             }
         },
-        onSectionClick = { browseId, params, title -> BrowseState.fetchBrowseData(browseId, params, title) },
+        onSectionClick = { browseId, params, title -> BrowseState.fetchBrowseData(browseId, params, title, artistId = artistId) },
         onPlayItem = { if (it is AlbumItem) PlaylistAlbumState.playAlbum(it.id) },
-        isSongLiked = PlayerState::isLiked,
+        isSongLiked = { songId -> songId.isNotBlank() && songId in likedSongIds },
         onLikeSong = PlayerState::toggleLike,
         onBackClick = { navigator.goBack() },
         onMenuClick = artistMenu::open,

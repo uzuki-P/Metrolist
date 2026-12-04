@@ -1,5 +1,6 @@
 package com.metrolist.shared.playback.ffmpeg
 
+import com.metrolist.shared.storage.AUDIO_RANGE_BYTES
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -102,6 +103,22 @@ object DirectPlaybackCache {
         val snapshot = synchronized(this) { captures.values.toList().also { captures.clear() } }
         snapshot.forEach(Capture::discard)
         directory?.let(::reconcileDirectory)
+    }
+
+    // Keeps the captures that fit a new cache limit, so a limit change does not cut the song that plays off from the
+    // cache. Captures no stream reads go first, and one that alone exceeds the limit goes as well.
+    fun retainWithin(budgetBytes: Long) {
+        val dropped = mutableListOf<Capture>()
+        synchronized(this) {
+            dropped += captures.values.filter { it.size > minOf(budgetBytes, MAX_CAPTURE_BYTES) }
+            captures.values.removeAll(dropped)
+            while (captures.values.sumOf { it.size } > budgetBytes) {
+                val evicted = captures.entries.firstOrNull { !it.value.isAttached() } ?: captures.entries.first()
+                captures.remove(evicted.key)
+                dropped += evicted.value
+            }
+        }
+        dropped.forEach(Capture::discard)
     }
 
     suspend fun awaitCompletion(
@@ -328,24 +345,22 @@ object DirectPlaybackCache {
             httpClient: OkHttpClient,
             awaitReady: suspend () -> Unit,
         ): Boolean {
-            val gaps =
-                synchronized(this) {
-                    if (discarded || complete) return isComplete
-                    completing = true
-                    missingRanges()
-                }
-            if (gaps.isEmpty()) {
-                synchronized(this) { completing = false }
-                return isComplete
+            synchronized(this) {
+                if (discarded || complete) return isComplete
+                completing = true
             }
+            // Requests stay within the stream's range chunk, as playback's and downloads' do: some clients' streams only
+            // take ranges of that size.
+            val chunkSize = resource.rangeChunkSizeBytes.coerceIn(1L, AUDIO_RANGE_BYTES)
             try {
-                for (gap in gaps) {
+                while (true) {
                     currentCoroutineContext().ensureActive()
-                    if (!fetchRange(resource, gap.first, gap.last, httpClient, awaitReady)) {
+                    // Looked up for each request, so what playback captured meanwhile is not fetched again.
+                    val gap = missingRanges().firstOrNull() ?: return isComplete
+                    if (!fetchRange(resource, gap.first, minOf(gap.last, gap.first + chunkSize - 1L), httpClient, awaitReady)) {
                         return isComplete
                     }
                 }
-                return isComplete
             } finally {
                 synchronized(this) {
                     completing = false
@@ -411,21 +426,24 @@ object DirectPlaybackCache {
                                 }
                             }
                         if (!matches) return@withContext false
+                        // A server that ignores the range sends the whole file. The fill keeps all of it, because the check
+                        // above refuses a full response to its next request, which starts past byte 0.
+                        val last = if (response.code == 200) size - 1L else end
                         val stream = response.body.byteStream()
                         val buffer = ByteArray(64 * 1024)
                         var current = start
-                        while (current <= end) {
+                        while (current <= last) {
                             currentCoroutineContext().ensureActive()
                             awaitReady()
                             // Playback can complete the capture meanwhile, and clearing the cache discards it.
                             if (synchronized(this@Capture) { complete || discarded }) break
-                            val toRead = minOf(buffer.size.toLong(), end - current + 1L).toInt()
+                            val toRead = minOf(buffer.size.toLong(), last - current + 1L).toInt()
                             val count = stream.read(buffer, 0, toRead)
                             if (count < 0) break
                             record(current, buffer.copyOf(count), size)
                             current += count
                         }
-                        current > end
+                        current > last
                     }
                 } catch (e: CancellationException) {
                     throw e
