@@ -61,7 +61,7 @@ internal class AndroidVideoModeController(
     private val withPlaybackLoading: suspend (suspend () -> PlaybackResource?) -> PlaybackResource?,
     private val fetchPlaybackResource: suspend (SongItem, Boolean) -> PlaybackResource?,
     private val onError: (String) -> Unit,
-    private val isDownloaded: suspend (String) -> Boolean,
+    private val hasCachedAudio: suspend (String) -> Boolean,
 ) {
     companion object {
         private const val MUSIC_VIDEO_TAG = "MusicVideo"
@@ -373,7 +373,7 @@ internal class AndroidVideoModeController(
                             Settings.shared.musicVideoPlaybackEnabled,
                         )
                     ) {
-                        if (!isDownloaded(sourceSong.id)) {
+                        if (!hasCachedAudio(sourceSong.id)) {
                             when (val result = musicVideoResolver.resolveMusicTrack(sourceSong)) {
                                 is MusicTrackResult.Found -> {
                                     Timber.tag(MUSIC_VIDEO_TAG).d(
@@ -517,10 +517,12 @@ internal class AndroidVideoModeController(
                         budget = decision.budget
                         if (decision.action == PlaybackRecoveryAction.NONE) throw failure
                         val hints = playbackSong.toAndroidContentHints(wantVideo)
-                        if (decision.action == PlaybackRecoveryAction.RETRY_CLIENT ||
-                            category == PlaybackFailureCategory.CDN_FORBIDDEN ||
-                            category == PlaybackFailureCategory.SABR_PROTOCOL ||
-                            category == PlaybackFailureCategory.SABR_ATTESTATION
+                        if (decision.action != PlaybackRecoveryAction.RELOAD_PLAYER_CONFIG && (
+                                decision.action == PlaybackRecoveryAction.RETRY_CLIENT ||
+                                    category == PlaybackFailureCategory.CDN_FORBIDDEN ||
+                                    category == PlaybackFailureCategory.SABR_PROTOCOL ||
+                                    category == PlaybackFailureCategory.SABR_ATTESTATION
+                            )
                         ) {
                             streamResolver.reportPlaybackFailure(
                                 videoId = playbackSong.id,
