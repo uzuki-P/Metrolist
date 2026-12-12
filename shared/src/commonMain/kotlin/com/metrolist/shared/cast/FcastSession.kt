@@ -2,9 +2,13 @@ package com.metrolist.shared.cast
 
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,15 +27,9 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
-import java.io.EOFException
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -45,12 +43,12 @@ internal fun isCurrentFcastPlaybackUpdate(
     expectedStartPositionMs: Long,
     actualPositionMs: Long,
     hasReportedPosition: Boolean,
+    confirmedPlay: Boolean = false,
 ): Boolean =
     !awaitingCurrentMediaUpdate ||
         (
             !hasEnded &&
-                hasReportedPosition &&
-                abs(expectedStartPositionMs - actualPositionMs) <= 5_000L &&
+                (if (hasReportedPosition) abs(expectedStartPositionMs - actualPositionMs) <= 5_000L else confirmedPlay) &&
                 (expectedDurationMs <= 0L || actualDurationMs <= 0L || abs(expectedDurationMs - actualDurationMs) <= 1_500L)
         )
 
@@ -68,16 +66,18 @@ internal fun isCurrentFcastMediaItemEndEvent(
 
 internal class FcastSession(
     private val scope: CoroutineScope,
-    private val address: InetAddress,
+    private val host: String,
     private val port: Int,
     private val appVersion: String,
 ) : CastSession {
     private val json = Json { ignoreUnknownKeys = true }
-    private val socket = Socket()
-    private val writeLock = Any()
-    private val mediaStateLock = Any()
-    private lateinit var input: BufferedInputStream
-    private lateinit var output: BufferedOutputStream
+
+    @Volatile
+    private var socket: CastSocket? = null
+    private val writeLock = SynchronizedObject()
+    private val mediaStateLock = SynchronizedObject()
+    private lateinit var input: CastSocket
+    private lateinit var output: CastSocket
     private val receiverVersion = CompletableDeferred<Int>()
     private val _state = MutableStateFlow(CastSessionState())
     override val state: StateFlow<CastSessionState> = _state.asStateFlow()
@@ -97,6 +97,7 @@ internal class FcastSession(
     private var currentMediaUrl: String? = null
 
     private var loadedMedia: LoadedMedia? = null
+    private var currentPlayGenerationTime: Long? = null
     private var replayPositionMs = 0L
 
     @Volatile
@@ -118,6 +119,7 @@ internal class FcastSession(
             check(!closed)
             this@FcastSession.mediaGeneration = mediaGeneration
             currentMediaUrl = mediaUrl
+            currentPlayGenerationTime = null
             loadedMedia = LoadedMedia(mediaUrl, media)
             replayPositionMs = 0L
             stopRequested = false
@@ -127,17 +129,24 @@ internal class FcastSession(
                 CastSessionState(
                     connected = true,
                     isPlaying = autoplay,
+                    isBuffering = true,
                     positionMs = positionMs,
                     durationMs = media.durationMs,
                     volume = _state.value.volume,
                     mediaGeneration = mediaGeneration,
                 )
         }
-        if (!socket.isConnected) {
-            socket.connect(InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
-            socket.soTimeout = READ_TIMEOUT_MS
-            input = BufferedInputStream(socket.getInputStream())
-            output = BufferedOutputStream(socket.getOutputStream())
+        if (socket == null) {
+            val connected = openCastSocket(host, port, tls = false, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS)
+            synchronized(mediaStateLock) {
+                if (closed) {
+                    connected.close()
+                    error("Cast session closed during connection")
+                }
+                socket = connected
+                input = connected
+                output = connected
+            }
             readerJob = scope.launch(Dispatchers.IO) { readLoop() }
             send(OPCODE_VERSION, buildJsonObject { put("version", PROTOCOL_VERSION) }.toString())
             val receiverProtocol = withTimeoutOrNull(CONNECT_TIMEOUT_MS.toLong().milliseconds) { receiverVersion.await() } ?: 1
@@ -181,6 +190,7 @@ internal class FcastSession(
                     synchronized(mediaStateLock) {
                         loadedMedia?.takeIf { stopRequested || _state.value.hasEnded }?.also {
                             awaitingCurrentMediaUpdate = true
+                            currentPlayGenerationTime = null
                             awaitingMediaStartPositionMs = replayPositionMs
                             _state.value =
                                 _state.value.copy(
@@ -276,14 +286,14 @@ internal class FcastSession(
             while (!closed) {
                 val sizeBytes = input.readUpTo(4)
                 if (sizeBytes.isEmpty()) break
-                if (sizeBytes.size != 4) throw EOFException("Receiver closed during packet header")
-                val size = ByteBuffer.wrap(sizeBytes).order(ByteOrder.LITTLE_ENDIAN).int
+                if (sizeBytes.size != 4) throw IllegalStateException("Receiver closed during packet header")
+                val size = castFrameSize(sizeBytes, littleEndian = true)
                 require(size in 1..MAX_PACKET_SIZE)
                 val opcode = input.read()
-                if (opcode < 0) throw EOFException("Receiver closed before packet opcode")
+                if (opcode < 0) throw IllegalStateException("Receiver closed before packet opcode")
                 val bodyBytes = input.readUpTo(size - 1)
-                if (bodyBytes.size != size - 1) throw EOFException("Receiver closed during packet body")
-                val body = if (bodyBytes.isNotEmpty()) bodyBytes.toString(Charsets.UTF_8) else null
+                if (bodyBytes.size != size - 1) throw IllegalStateException("Receiver closed during packet body")
+                val body = if (bodyBytes.isNotEmpty()) bodyBytes.decodeToString() else null
                 handle(opcode, body)
             }
         } catch (error: Exception) {
@@ -310,6 +320,16 @@ internal class FcastSession(
                             ?.intOrNull
                     }
                 if (version != null && !receiverVersion.isCompleted) receiverVersion.complete(version)
+            }
+
+            OPCODE_PLAY_UPDATE -> {
+                val payload = body?.let { json.parseToJsonElement(it) as? JsonObject } ?: return
+                val url = ((payload["playData"] as? JsonObject)?.get("url") as? JsonPrimitive)?.contentOrNull
+                val generated = (payload["generationTime"] as? JsonPrimitive)?.longOrNull ?: return
+                synchronized(mediaStateLock) {
+                    if (currentPlayGenerationTime?.let { generated < it } == true) return
+                    currentPlayGenerationTime = generated.takeIf { url != null && url == currentMediaUrl }
+                }
             }
 
             OPCODE_PLAYBACK_UPDATE -> {
@@ -340,8 +360,10 @@ internal class FcastSession(
                                 positionMs,
                                 durationMs,
                             )
-                    if (hasEnded && !current.hasEnded) replayPositionMs = 0L
-                    // shortcut: FCast sends no media ID; replace this heuristic if the protocol adds one.
+                    // FCast v3 can omit position. Match the receiver's timestamp to its PlayUpdate for this URL.
+                    val playTime = currentPlayGenerationTime
+                    val updateTime = (payload["generationTime"] as? JsonPrimitive)?.longOrNull
+                    if (playTime != null && updateTime != null && updateTime < playTime) return
                     if (
                         !isCurrentFcastPlaybackUpdate(
                             awaitingCurrentMediaUpdate,
@@ -351,10 +373,12 @@ internal class FcastSession(
                             awaitingMediaStartPositionMs,
                             positionMs,
                             reportedPositionMs != null,
+                            confirmedPlay = playTime != null && updateTime != null && (isPlaying || playbackState == PLAYBACK_STATE_PAUSED),
                         )
                     ) {
                         return
                     }
+                    if (hasEnded && !current.hasEnded) replayPositionMs = 0L
                     awaitingCurrentMediaUpdate = false
                     _state.value =
                         current.copy(
@@ -393,6 +417,7 @@ internal class FcastSession(
                     _state.value =
                         current.copy(
                             isPlaying = false,
+                            isBuffering = false,
                             positionMs = current.durationMs.takeIf { it > 0L } ?: current.positionMs,
                             hasEnded = true,
                             mediaGeneration = mediaGeneration,
@@ -415,19 +440,10 @@ internal class FcastSession(
         body: String? = null,
     ) {
         if (closed) return
-        val bytes = body?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+        val bytes = body?.encodeToByteArray() ?: ByteArray(0)
         require(bytes.size + 1 <= MAX_PACKET_SIZE)
         synchronized(writeLock) {
-            output.write(
-                ByteBuffer
-                    .allocate(4)
-                    .order(ByteOrder.LITTLE_ENDIAN)
-                    .putInt(bytes.size + 1)
-                    .array(),
-            )
-            output.write(opcode)
-            output.write(bytes)
-            output.flush()
+            output.write(castFrameHeader(bytes.size + 1, littleEndian = true) + byteArrayOf(opcode.toByte()) + bytes)
         }
     }
 
@@ -439,7 +455,7 @@ internal class FcastSession(
         }
         heartbeatJob?.cancel()
         readerJob?.cancel()
-        val _ = runCatching { socket.close() }
+        val _ = runCatching { socket?.close() }
     }
 
     private companion object {
@@ -450,6 +466,7 @@ internal class FcastSession(
         const val HEARTBEAT_INTERVAL_MS = 10_000L
         const val PLAYBACK_STATE_IDLE = 0
         const val PLAYBACK_STATE_PLAYING = 1
+        const val PLAYBACK_STATE_PAUSED = 2
         const val OPCODE_PLAY = 1
         const val OPCODE_PAUSE = 2
         const val OPCODE_RESUME = 3
@@ -463,6 +480,7 @@ internal class FcastSession(
         const val OPCODE_PING = 12
         const val OPCODE_PONG = 13
         const val OPCODE_INITIAL = 14
+        const val OPCODE_PLAY_UPDATE = 15
         const val OPCODE_SUBSCRIBE_EVENT = 17
         const val OPCODE_EVENT = 19
     }

@@ -177,7 +177,6 @@ import com.metrolist.android.locale.AppLocale
 import com.metrolist.android.playback.AndroidPlaybackController
 import com.metrolist.android.playback.ListenTogetherPlaybackRequest
 import com.metrolist.android.playback.LocalPlayerConnection
-import com.metrolist.android.playback.PlaybackSnackbarEvents
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
 import com.metrolist.android.playback.isRunnable
@@ -303,6 +302,7 @@ import com.metrolist.shared.model.BuiltinPlaylist
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.LocalPlayerSession
+import com.metrolist.shared.playback.PlaybackSnackbarEvents
 import com.metrolist.shared.playlistimport.PlaylistImportProgressCard
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.scrobble.ScrobbleSessions
@@ -360,7 +360,6 @@ import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.ui.navigation.currentAdaptiveLayout
 import com.metrolist.shared.ui.navigation.isNavigationBar
 import com.metrolist.shared.ui.navigation.navigationPopupSource
-import com.metrolist.shared.ui.navigation.predictiveBackExit
 import com.metrolist.shared.ui.navigation.rememberNavigationMotion
 import com.metrolist.shared.ui.navigation.rememberNavigationState
 import com.metrolist.shared.ui.navigation.toEntries
@@ -884,8 +883,8 @@ fun MetrolistApp(
         // Reserve navigation space while system bars return from immersive playback.
         val navigationBarBottomPadding = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val density = LocalDensity.current
-        var navigationBarContentInset by remember(navigationSuiteType, useFloatingNavBar) { mutableStateOf(0.dp) }
-        var floatingNavBarHeight by remember(navigationSuiteType, useFloatingNavBar) { mutableStateOf(0.dp) }
+        var navigationBarContentInset by remember(navigationSuiteType, useFloatingNavBar, density) { mutableStateOf(0.dp) }
+        var floatingNavBarHeight by remember(navigationSuiteType, useFloatingNavBar, density) { mutableStateOf(0.dp) }
         val safeBottomPadding =
             maxOf(
                 navigationBarBottomPadding,
@@ -1119,7 +1118,8 @@ fun MetrolistApp(
                             },
                         ),
                 ) {
-                    val maxHeight = this.maxHeight
+                    // BoxWithConstraints can still report the previous density's height when the pixel size stays the same.
+                    val maxHeight = with(density) { constraints.maxHeight.toDp() }
 
                     val playerBottomSheetState =
                         rememberBottomSheetState(
@@ -1128,6 +1128,7 @@ fun MetrolistApp(
                             expandedBound = maxHeight,
                             initialAnchor = DISMISSED_ANCHOR,
                         )
+                    var lyricsSettingsOpenId by rememberSaveable { mutableLongStateOf(0L) }
                     ContentUndoHintsSnackbar(snackbarHostState) { page ->
                         coroutineScope.launch {
                             if (hasMedia) playerBottomSheetState.collapseSoft()
@@ -1801,8 +1802,6 @@ fun MetrolistApp(
                                                             val backInProgress =
                                                                 backState.transitionState is NavigationEventTransitionState.InProgress
                                                             SideEffect {
-                                                                navigationState.containers.backState =
-                                                                    backState.takeIf { navigationMotion.enabled }
                                                                 if (backInProgress) {
                                                                     input.beginBack()
                                                                 } else {
@@ -1857,7 +1856,18 @@ fun MetrolistApp(
                                                                     )
                                                                 },
                                                                 predictivePopTransitionSpec = {
-                                                                    navigationMotion.predictiveBackTransition()
+                                                                    val source =
+                                                                        targetState.entries.lastOrNull()?.metadata?.get(
+                                                                            NAVIGATION_ROUTE_METADATA_KEY,
+                                                                        ) as? Screen
+                                                                    val destination =
+                                                                        initialState.entries.lastOrNull()?.metadata?.get(
+                                                                            NAVIGATION_ROUTE_METADATA_KEY,
+                                                                        ) as? Screen
+                                                                    navigationMotion.predictiveBackTransition(
+                                                                        navigationState.containers.pagePattern(source, destination),
+                                                                        navigationState.containers.pageOrigin(destination),
+                                                                    )
                                                                 },
                                                             )
                                                         }
@@ -1987,11 +1997,22 @@ fun MetrolistApp(
                             val playerLifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
                             PlayerScreen(
                                 isScreenVisible = playerLifecycleState.isAtLeast(Lifecycle.State.STARTED),
+                                supportsLandscapeLyricsExpansion = !usesDirectionalNavigation,
                                 viewModel = playerViewModel,
                                 bottomSheetState = playerBottomSheetState,
                                 requestPlayPauseFocus = focusPlayPauseOnPlayerExpand,
                                 onPlayPauseFocusRequested = { focusPlayPauseOnPlayerExpand = false },
                                 onLyricsVisibleChange = { lyricsVisible = it },
+                                onOpenLyricsSettings = {
+                                    playerBottomSheetState.collapseSoft()
+                                    lyricsSettingsOpenId += 1
+                                    navigator.navigate(
+                                        Screen.SettingsPage(
+                                            page = SettingsPageId.LYRICS,
+                                            launchId = lyricsSettingsOpenId,
+                                        ),
+                                    )
+                                },
                                 onClose = {
                                     playerBottomSheetState.collapseSoft()
                                     if (usesDirectionalNavigation) {
@@ -3017,12 +3038,7 @@ fun getEntryProvider(
                     requestInitialFocus = !route.isVisibleNavigationScreen(),
                     hasFocusableContent = route != Screen.EasterEgg,
                 ) {
-                    val visibility = LocalNavAnimatedContentScope.current
-                    NavigationDestination(
-                        route as Screen,
-                        visibility,
-                        Modifier.predictiveBackExit(visibility, LocalNavigationContainerState.current?.backState),
-                    ) { entry.Content() }
+                    NavigationDestination(route as Screen, LocalNavAnimatedContentScope.current) { entry.Content() }
                 }
             }
         }
