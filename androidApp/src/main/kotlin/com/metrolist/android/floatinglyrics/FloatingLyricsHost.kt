@@ -269,7 +269,7 @@ internal class FloatingLyricsHost(
         val current = view ?: return
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        runCatching { windowManager.removeViewImmediate(current) }
+        val _ = runCatching { windowManager.removeViewImmediate(current) }
         view = null
         params = null
         gesture = null
@@ -559,7 +559,9 @@ internal class FloatingLyricsHost(
     private fun updateView() {
         val v = view ?: return
         val p = params ?: return
-        if (v.isAttachedToWindow) runCatching { windowManager.updateViewLayout(v, p) }
+        if (v.isAttachedToWindow) {
+            val _ = runCatching { windowManager.updateViewLayout(v, p) }
+        }
     }
 
     private enum class GestureKind { MOVE, RESIZE, CONTENT }

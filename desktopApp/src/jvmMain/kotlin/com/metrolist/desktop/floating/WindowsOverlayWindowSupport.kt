@@ -38,7 +38,7 @@ internal object WindowsOverlayWindowSupport : OverlayWindowSupport {
     private val requested: MutableMap<Window, Boolean> = Collections.synchronizedMap(WeakHashMap())
 
     override fun warmUp() {
-        runCatching { User32.INSTANCE }
+        val _ = runCatching { User32.INSTANCE }
     }
 
     override fun requestInteractiveMove(window: Window): Boolean = false

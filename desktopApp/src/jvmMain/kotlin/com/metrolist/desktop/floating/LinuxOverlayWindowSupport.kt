@@ -92,7 +92,7 @@ private object LinuxOverlayX11 {
     // Loading JNA's native side is slow; doing it on the UI thread during the first drag or
     // toggle leaves the window stuttering. Call this from a background thread.
     fun warmUp() {
-        runCatching { connection() }
+        val _ = runCatching { connection() }
     }
 
     /**
