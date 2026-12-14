@@ -137,24 +137,23 @@ fun FloatingLyricsContent(
 }
 
 /**
- * Lays the control [bar] over the lyrics [content] at the top or bottom edge, as the floating lyrics settings
- * choose, so showing it does not push the lines around.
+ * Fades the control [bar] over the lyrics [content] without changing the position of the lines.
  */
 @Composable
 fun FloatingLyricsFrame(
     barVisible: Boolean,
     modifier: Modifier = Modifier,
+    barAtTop: Boolean = Settings.shared.floatingLyricsBarAtTop,
     content: @Composable BoxScope.() -> Unit,
     bar: @Composable () -> Unit,
 ) {
-    val atTop = Settings.shared.floatingLyricsBarAtTop
     Box(modifier) {
         content()
         AnimatedVisibility(
             visible = barVisible,
             enter = fadeIn(tween(BAR_FADE_MS)),
             exit = fadeOut(tween(BAR_FADE_MS)),
-            modifier = Modifier.align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter).padding(6.dp),
+            modifier = Modifier.align(if (barAtTop) Alignment.TopCenter else Alignment.BottomCenter).padding(6.dp),
         ) {
             bar()
         }

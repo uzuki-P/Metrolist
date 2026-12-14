@@ -596,13 +596,14 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                         description = stringResource(Res.string.floating_lyrics_always_show_controls_description),
                         checked = settings.floatingLyricsAlwaysShowControls,
                     ) { settings.floatingLyricsAlwaysShowControls = it }
+                } else {
+                    switch(
+                        id = "floatingLyricsBarAtTop",
+                        title = stringResource(Res.string.floating_lyrics_bar_at_top),
+                        description = stringResource(Res.string.floating_lyrics_bar_at_top_description),
+                        checked = settings.floatingLyricsBarAtTop,
+                    ) { settings.floatingLyricsBarAtTop = it }
                 }
-                switch(
-                    id = "floatingLyricsBarAtTop",
-                    title = stringResource(Res.string.floating_lyrics_bar_at_top),
-                    description = stringResource(Res.string.floating_lyrics_bar_at_top_description),
-                    checked = settings.floatingLyricsBarAtTop,
-                ) { settings.floatingLyricsBarAtTop = it }
                 action(
                     id = "floatingLyricsReset",
                     title = stringResource(Res.string.floating_lyrics_reset),

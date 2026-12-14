@@ -6,8 +6,6 @@
 package com.metrolist.desktop.floating
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -238,17 +236,12 @@ private fun FloatingLyricsWindowContent(
     var pressed by remember { mutableStateOf(false) }
     val interactive = (hovered || pressed) && !clickThrough
     val pinned = settings.floatingLyricsAlwaysShowControls && !clickThrough
-    LaunchedEffect(window, pinned) {
-        val minHeight = if (pinned) PINNED_MIN_HEIGHT else FLOATING_LYRICS_MIN_HEIGHT
-        window.minimumSize = Dimension(FLOATING_LYRICS_MIN_WIDTH, minHeight)
-    }
     val lyrics = LyricsState.currentLyricsEntries
     val dragHandle = Modifier.windowDragHandle(window, support)
     MetrolistTheme(seedColor = UiState.seedColor) {
-        val headerVisible = pinned || interactive
-        val headerInset by animateDpAsState(if (headerVisible) HEADER_INSET else 0.dp, tween(150))
         FloatingLyricsFrame(
-            barVisible = headerVisible,
+            barVisible = pinned || interactive,
+            barAtTop = true,
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -279,11 +272,7 @@ private fun FloatingLyricsWindowContent(
                     currentPositionFlow = PlayerState.playbackPosition,
                     positionReader = PlayerState::currentMediaPositionMs,
                     onSeek = { positionMs, source -> if (settings.lyricsClickToSeek) PlayerState.seekToPosition(positionMs, source) },
-                    contentPadding =
-                        PaddingValues(
-                            top = if (settings.floatingLyricsBarAtTop) headerInset else 0.dp,
-                            bottom = FOOTER_HEIGHT + if (settings.floatingLyricsBarAtTop) 0.dp else headerInset,
-                        ),
+                    contentPadding = PaddingValues(top = HEADER_INSET, bottom = FOOTER_HEIGHT),
                     // With nothing to scroll, the whole window moves it.
                     modifier = Modifier.fillMaxSize().then(if (lyrics.isEmpty()) dragHandle else Modifier),
                 )
@@ -313,7 +302,7 @@ private fun FloatingTrackHeader(
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, end = 4.dp, bottom = if (settings.floatingLyricsBarAtTop) 0.dp else FOOTER_HEIGHT),
+            .padding(start = 8.dp, end = 4.dp),
     ) {
         val compact = maxWidth < 320.dp
         Row(
@@ -440,7 +429,6 @@ private fun openSettingsPage(page: SettingsPageId) {
 private val HEADER_HEIGHT = 36.dp
 private val FOOTER_HEIGHT = 40.dp
 private val HEADER_INSET = HEADER_HEIGHT + 12.dp
-private const val PINNED_MIN_HEIGHT = 152
 private const val PAUSE_HIDE_DELAY_MS = 1_500L
 private const val PLACEMENT_FRAMES = 5
 private const val SHOW_POLL_MS = 50L

@@ -12,7 +12,7 @@ import java.awt.Toolkit
 internal const val FLOATING_LYRICS_DEFAULT_WIDTH = 560
 internal const val FLOATING_LYRICS_MIN_WIDTH = 240
 internal const val FLOATING_LYRICS_DEFAULT_HEIGHT = 170
-internal const val FLOATING_LYRICS_MIN_HEIGHT = 96
+internal const val FLOATING_LYRICS_MIN_HEIGHT = 120
 internal const val FLOATING_LYRICS_BOTTOM_MARGIN = 96
 
 /** Saved coordinates use -1 until the user moves or resizes the window. */
