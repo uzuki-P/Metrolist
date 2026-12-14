@@ -6,6 +6,8 @@
 package com.metrolist.desktop.floating
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -239,8 +241,10 @@ private fun FloatingLyricsWindowContent(
     val lyrics = LyricsState.currentLyricsEntries
     val dragHandle = Modifier.windowDragHandle(window, support)
     MetrolistTheme(seedColor = UiState.seedColor) {
+        val headerVisible = pinned || interactive
+        val headerInset by animateDpAsState(if (headerVisible) HEADER_INSET else 0.dp, tween(150))
         FloatingLyricsFrame(
-            barVisible = pinned || interactive,
+            barVisible = headerVisible,
             barAtTop = true,
             modifier =
                 Modifier
@@ -271,8 +275,8 @@ private fun FloatingLyricsWindowContent(
                     isLoading = LyricsState.isLyricsLoading,
                     currentPositionFlow = PlayerState.playbackPosition,
                     positionReader = PlayerState::currentMediaPositionMs,
-                    onSeek = { positionMs, source -> if (settings.lyricsClickToSeek) PlayerState.seekToPosition(positionMs, source) },
-                    contentPadding = PaddingValues(top = HEADER_INSET, bottom = FOOTER_HEIGHT),
+                    onSeek = null,
+                    contentPadding = PaddingValues(top = headerInset, bottom = FOOTER_HEIGHT),
                     // With nothing to scroll, the whole window moves it.
                     modifier = Modifier.fillMaxSize().then(if (lyrics.isEmpty()) dragHandle else Modifier),
                 )
