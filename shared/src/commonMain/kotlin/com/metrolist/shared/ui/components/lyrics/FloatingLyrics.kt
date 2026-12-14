@@ -57,6 +57,7 @@ import com.metrolist.shared.generated.resources.floating_lyrics_settings
 import com.metrolist.shared.generated.resources.floating_lyrics_title
 import com.metrolist.shared.generated.resources.lyrics_auto_scroll_btn
 import com.metrolist.shared.generated.resources.lyrics_settings
+import com.metrolist.shared.generated.resources.search_lyrics
 import com.metrolist.shared.model.AgentInfo
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.LyricsEntry
@@ -198,6 +199,7 @@ fun RowScope.FloatingLyricsBarContent(
     buttonSize: Dp,
     contentColor: Color,
     fillWidth: Boolean,
+    onSearchLyrics: (() -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         Column(Modifier.weight(1f, fill = fillWidth)) {
@@ -222,6 +224,14 @@ fun RowScope.FloatingLyricsBarContent(
                 }
         }
         Spacer(Modifier.width(6.dp))
+        if (onSearchLyrics != null) {
+            BarButton(
+                rememberVectorPainter(MetrolistIcons.Outlined.Search),
+                stringResource(Res.string.search_lyrics),
+                buttonSize,
+                onSearchLyrics,
+            )
+        }
         BarButton(
             rememberVectorPainter(MetrolistIcons.Outlined.Lyrics),
             stringResource(Res.string.lyrics_settings),

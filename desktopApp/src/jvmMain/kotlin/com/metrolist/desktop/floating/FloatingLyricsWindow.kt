@@ -328,9 +328,13 @@ private fun FloatingTrackHeader(
                 onOpenSettings = { openSettingsPage(SettingsPageId.FLOATING_LYRICS) },
                 onLock = onLock,
                 onHide = { settings.floatingLyricsEnabled = false },
-                buttonSize = if (compact) 26.dp else 28.dp,
+                buttonSize = if (compact) 22.dp else 28.dp,
                 contentColor = foreground,
                 fillWidth = true,
+                onSearchLyrics = {
+                    ComposeTrayManager.showWindow()
+                    if (LyricsState.providerSearch == null) LyricsState.showLyricsSearch = true
+                },
             )
         }
     }

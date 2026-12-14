@@ -120,6 +120,7 @@ import com.metrolist.desktop.ui.components.DesktopPlayerVisibility
 import com.metrolist.desktop.ui.components.FloatingSearchOverlay
 import com.metrolist.desktop.ui.components.FullscreenPlayerView
 import com.metrolist.desktop.ui.components.LocalCaptionBarInsets
+import com.metrolist.desktop.ui.components.LyricsSearchDialogs
 import com.metrolist.desktop.ui.components.MiniplayerWindow
 import com.metrolist.desktop.ui.components.ShortcutsOverlay
 import com.metrolist.desktop.ui.components.TokenLoginDialog
@@ -729,6 +730,8 @@ private fun DesktopWindowScope.AppContent(
                 onDismiss = { UiState.showFloatingSearch = false },
             )
         }
+
+        LyricsSearchDialogs()
 
         PopupVisibility(visible = UiState.showShortcutsDialog) {
             ShortcutsOverlay(

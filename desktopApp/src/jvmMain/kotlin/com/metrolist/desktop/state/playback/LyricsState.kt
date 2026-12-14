@@ -73,6 +73,7 @@ open class DesktopLyricsState internal constructor(
     var currentLyricsProvider by mutableStateOf<String?>(null)
     var currentLyricsOffsetMs by mutableStateOf(0)
     var showLyricsOffsetEditor by mutableStateOf(false)
+    var showLyricsSearch by mutableStateOf(false)
     var providerSearch by mutableStateOf<LyricsProviderSearch?>(null)
     var currentLyricsSongId by mutableStateOf<String?>(null)
     var queryTitle by mutableStateOf<String?>(null)
@@ -151,6 +152,7 @@ open class DesktopLyricsState internal constructor(
         currentLyricsProvider = null
         currentLyricsOffsetMs = 0
         showLyricsOffsetEditor = false
+        showLyricsSearch = false
         providerSearch = null
         queryTitle = null
         queryArtist = null

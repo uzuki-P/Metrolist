@@ -125,6 +125,41 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
 
 @Composable
+internal fun LyricsSearchDialogs() {
+    val currentTrack = PlayerState.currentTrack ?: return
+    PopupVisibility(visible = LyricsState.showLyricsSearch) {
+        LyricsSearchDialog(
+            initialTitle = LyricsState.queryTitle ?: currentTrack.title,
+            initialArtist = LyricsState.queryArtist ?: currentTrack.artists.joinToString { it.name },
+            onDismiss = { LyricsState.showLyricsSearch = false },
+            onSearch = { title, artist ->
+                LyricsState.fetchProviderResults(currentTrack, title, artist)
+                LyricsState.showLyricsSearch = false
+            },
+        )
+    }
+
+    PopupVisibility(visible = LyricsState.providerSearch != null) {
+        val search = LyricsState.providerSearch
+        val searchTrack = remember(search) { currentTrack }
+        DisposableEffect(search) {
+            onDispose {
+                if (LyricsState.providerSearch === search) LyricsState.providerSearch = null
+            }
+        }
+        LyricsProviderDialog(
+            search = search,
+            noResultsText = stringResource(Res.string.no_provider_results_found),
+            onDismiss = { LyricsState.providerSearch = null },
+            onSelect = { result ->
+                if (searchTrack.id == PlayerState.currentTrack?.id) LyricsState.selectProviderResult(searchTrack, result)
+                LyricsState.providerSearch = null
+            },
+        )
+    }
+}
+
+@Composable
 fun LyricsActionsMenuCard(
     expanded: Boolean,
     colorScheme: ColorScheme,
@@ -153,46 +188,6 @@ fun LyricsActionsMenuCard(
                 },
             )
         }
-    }
-
-    var showSearchDialog by remember { mutableStateOf(false) }
-    var showProviderDialog by remember { mutableStateOf(false) }
-    PopupVisibility(visible = showSearchDialog) {
-        val currentTrack = PlayerState.currentTrack
-        LyricsSearchDialog(
-            initialTitle = LyricsState.queryTitle ?: currentTrack?.title.orEmpty(),
-            initialArtist =
-                LyricsState.queryArtist
-                    ?: currentTrack
-                        ?.artists
-                        ?.joinToString { it.name }
-                        .orEmpty(),
-            onDismiss = { showSearchDialog = false },
-            onSearch = { title, artist ->
-                currentTrack?.let { LyricsState.fetchProviderResults(it, title, artist) }
-                showSearchDialog = false
-                showProviderDialog = true
-            },
-        )
-    }
-
-    PopupVisibility(visible = showProviderDialog) {
-        val search = LyricsState.providerSearch
-        DisposableEffect(search) {
-            onDispose {
-                if (LyricsState.providerSearch === search) LyricsState.providerSearch = null
-            }
-        }
-        LyricsProviderDialog(
-            search = search,
-            noResultsText = stringResource(Res.string.no_provider_results_found),
-            onDismiss = { showProviderDialog = false },
-            onSelect = { result ->
-                PlayerState.currentTrack?.let { LyricsState.selectProviderResult(it, result) }
-                showProviderDialog = false
-                onDismiss()
-            },
-        )
     }
 
     CursorDropdownMenu(
@@ -238,7 +233,8 @@ fun LyricsActionsMenuCard(
                     colorScheme = colorScheme,
                     modifier = Modifier.weight(1f),
                 ) {
-                    showSearchDialog = true
+                    onDismiss()
+                    LyricsState.showLyricsSearch = true
                 }
                 LyricsActionChip(
                     icon = MetrolistIcons.Outlined.ContentCopy,
