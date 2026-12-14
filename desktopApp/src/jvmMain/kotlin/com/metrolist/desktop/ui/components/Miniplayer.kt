@@ -124,6 +124,7 @@ import com.metrolist.shared.model.isLive
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.settings.PlayerBackgroundStyle
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.settings.SliderStyle
 import com.metrolist.shared.ui.components.ArtistSubtitle
 import com.metrolist.shared.ui.components.MetadataLink
 import com.metrolist.shared.ui.components.lyrics.contextLyricsText
@@ -487,7 +488,7 @@ private fun StandardMiniplayer(
                         if (!isListenTogetherGuest) {
                             Spacer(Modifier.height(if (adaptive && !showMetadata) 16.dp else 8.dp))
 
-                            MiniplayerPlaybackControls(colorScheme)
+                            PlaybackControls(colorScheme)
                         }
                     }
                 }
@@ -876,10 +877,7 @@ private fun FocusModeMiniplayer(
 }
 
 @Composable
-internal fun MiniplayerPlaybackControls(
-    colorScheme: ColorScheme,
-    modifier: Modifier = Modifier.width(180.dp),
-) {
+private fun PlaybackControls(colorScheme: ColorScheme) {
     val backInteractionSource = remember { MutableInteractionSource() }
     val nextInteractionSource = remember { MutableInteractionSource() }
     val playPauseInteractionSource = remember { MutableInteractionSource() }
@@ -923,7 +921,7 @@ internal fun MiniplayerPlaybackControls(
     )
 
     Row(
-        modifier = modifier.height(40.dp),
+        modifier = Modifier.width(180.dp).height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FilledIconButton(
@@ -995,6 +993,8 @@ internal fun MiniplayerProgress(
     colorScheme: ColorScheme,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    style: SliderStyle = Settings.shared.sliderStyle,
+    trackThicknessDp: Float = Settings.shared.sliderTrackThicknessDp,
 ) {
     val isLive = playerIsLiveStream()
     val canSeek = enabled && !isLive
@@ -1028,6 +1028,8 @@ internal fun MiniplayerProgress(
     if (isLive) {
         LiveProgressBar(
             modifier = modifier,
+            style = style,
+            trackThicknessDp = trackThicknessDp,
             color = colorScheme.primary,
         )
     } else {
@@ -1058,7 +1060,8 @@ internal fun MiniplayerProgress(
                     pendingSeekTargetMs = targetMs
                 }
             },
-            style = Settings.shared.sliderStyle,
+            style = style,
+            trackThicknessDp = trackThicknessDp,
             isPlaying = PlayerState.isPlaying,
             color = colorScheme.primary,
             bufferedValueProvider = { PlayerState.bufferedProgress },

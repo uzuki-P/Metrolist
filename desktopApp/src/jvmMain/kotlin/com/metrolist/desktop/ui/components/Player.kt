@@ -350,6 +350,7 @@ fun PlayerSlider(
     showThumb: Boolean = true,
     valueProvider: () -> Float = { value },
     bufferedValueProvider: () -> Float = { bufferedValue },
+    trackThicknessDp: Float = Settings.shared.sliderTrackThicknessDp,
 ) {
     PlaybackProgressSlider(
         value = value,
@@ -357,6 +358,7 @@ fun PlayerSlider(
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
         style = style,
+        trackThicknessDp = trackThicknessDp,
         isPlaying = isPlaying,
         enabled = enabled,
         showThumb = showThumb,
@@ -379,6 +381,7 @@ fun LiveProgressBar(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     style: SliderStyle = Settings.shared.sliderStyle,
+    trackThicknessDp: Float = Settings.shared.sliderTrackThicknessDp,
 ) {
     PlayerSlider(
         value = 1f,
@@ -386,6 +389,7 @@ fun LiveProgressBar(
         onValueChange = {},
         onValueChangeFinished = {},
         style = style,
+        trackThicknessDp = trackThicknessDp,
         isPlaying = PlayerState.isPlaying,
         color = color,
         bufferedValue = 1f,

@@ -19,8 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,22 +44,30 @@ import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.metrolist.desktop.state.app.UiState
 import com.metrolist.desktop.state.playback.ListenTogetherState
 import com.metrolist.desktop.state.playback.LyricsState
 import com.metrolist.desktop.state.playback.PlayerState
 import com.metrolist.desktop.ui.components.AsyncImage
-import com.metrolist.desktop.ui.components.MiniplayerPlaybackControls
 import com.metrolist.desktop.ui.components.MiniplayerProgress
 import com.metrolist.desktop.ui.theme.MetrolistTheme
 import com.metrolist.desktop.utils.ComposeTrayManager
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.floating_lyrics_title
+import com.metrolist.shared.generated.resources.loading
+import com.metrolist.shared.generated.resources.next
+import com.metrolist.shared.generated.resources.pause
+import com.metrolist.shared.generated.resources.play
+import com.metrolist.shared.generated.resources.previous
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.settings.SliderStyle
 import com.metrolist.shared.ui.components.lyrics.FloatingLyricsBarContent
 import com.metrolist.shared.ui.components.lyrics.FloatingLyricsContent
 import com.metrolist.shared.ui.components.lyrics.FloatingLyricsFrame
+import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.settings.SettingsPageId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -302,7 +316,7 @@ private fun FloatingPlaybackPanel(
                 AsyncImage(
                     url = PlayerState.currentArtworkUrl.orEmpty(),
                     artworkPreview = PlayerState.artworkPreview,
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(32.dp),
                     shape = RoundedCornerShape(10.dp),
                     contentScale = if (settings.cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                 )
@@ -314,7 +328,7 @@ private fun FloatingPlaybackPanel(
                     onOpenSettings = { openSettingsPage(SettingsPageId.FLOATING_LYRICS) },
                     onLock = onLock,
                     onHide = { settings.floatingLyricsEnabled = false },
-                    buttonSize = if (compact) 26.dp else 32.dp,
+                    buttonSize = if (compact) 26.dp else 28.dp,
                     contentColor = colors.onSurface,
                     fillWidth = true,
                 )
@@ -324,14 +338,56 @@ private fun FloatingPlaybackPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!guest) {
-                    MiniplayerPlaybackControls(colors, Modifier.width(if (compact) 128.dp else 172.dp))
+                    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+                        FloatingPlaybackButtons()
+                    }
                     Spacer(Modifier.width(8.dp))
                 }
                 key(track?.id) {
-                    MiniplayerProgress(colors, enabled = !guest, modifier = Modifier.weight(1f))
+                    MiniplayerProgress(
+                        colorScheme = colors,
+                        enabled = !guest,
+                        modifier = Modifier.weight(1f).padding(end = 6.dp),
+                        style = SliderStyle.SLIM,
+                        trackThicknessDp = 3f,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FloatingPlaybackButtons() {
+    val playing = PlayerState.isPlaying
+    IconButton(
+        onClick = { PlayerState.skipPrevious() },
+        enabled = PlayerState.canSkipPrevious,
+        modifier = Modifier.size(32.dp),
+    ) {
+        Icon(MetrolistIcons.Rounded.SkipPrevious, stringResource(Res.string.previous), Modifier.size(18.dp))
+    }
+    FilledIconButton(
+        onClick = { PlayerState.togglePlay() },
+        modifier = Modifier.size(28.dp),
+    ) {
+        if (PlayerState.isPlaybackLoading) {
+            val loading = stringResource(Res.string.loading)
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp).semantics { contentDescription = loading },
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(
+                if (playing) MetrolistIcons.Rounded.Pause else MetrolistIcons.Rounded.PlayArrow,
+                stringResource(if (playing) Res.string.pause else Res.string.play),
+                Modifier.size(18.dp),
+            )
+        }
+    }
+    IconButton(onClick = { PlayerState.skipNext() }, modifier = Modifier.size(32.dp)) {
+        Icon(MetrolistIcons.Rounded.SkipNext, stringResource(Res.string.next), Modifier.size(18.dp))
     }
 }
 
@@ -342,10 +398,10 @@ private fun openSettingsPage(page: SettingsPageId) {
     ComposeTrayManager.showWindow()
 }
 
-private val HEADER_HEIGHT = 44.dp
-private val PLAYBACK_HEIGHT = 48.dp
+private val HEADER_HEIGHT = 40.dp
+private val PLAYBACK_HEIGHT = 36.dp
 private val PANEL_INSET = HEADER_HEIGHT + PLAYBACK_HEIGHT + 12.dp
-private const val PINNED_MIN_HEIGHT = 168
+private const val PINNED_MIN_HEIGHT = 152
 private val BAR_MAX_WIDTH = 520.dp
 private const val PAUSE_HIDE_DELAY_MS = 1_500L
 private const val PLACEMENT_FRAMES = 5
