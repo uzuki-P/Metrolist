@@ -589,6 +589,14 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                     description = stringResource(Res.string.floating_lyrics_hide_when_paused_description),
                     checked = settings.floatingLyricsHideWhenPaused,
                 ) { settings.floatingLyricsHideWhenPaused = it }
+                if (host.platform == SettingsPlatform.DESKTOP) {
+                    switch(
+                        id = "floatingLyricsAlwaysShowControls",
+                        title = stringResource(Res.string.floating_lyrics_always_show_controls),
+                        description = stringResource(Res.string.floating_lyrics_always_show_controls_description),
+                        checked = settings.floatingLyricsAlwaysShowControls,
+                    ) { settings.floatingLyricsAlwaysShowControls = it }
+                }
                 switch(
                     id = "floatingLyricsBarAtTop",
                     title = stringResource(Res.string.floating_lyrics_bar_at_top),

@@ -9,7 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +84,7 @@ fun FloatingLyricsContent(
     positionReader: (() -> Long)?,
     onSeek: ((Long, PlaybackSeekSource) -> Unit)?,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
 ) {
     val settings = Settings.shared
     val noLyrics = stringResource(Res.string.floating_lyrics_no_lyrics)
@@ -91,7 +95,8 @@ fun FloatingLyricsContent(
         modifier =
             modifier
                 .clip(FLOATING_LYRICS_SHAPE)
-                .background(Color.Black.copy(alpha = settings.floatingLyricsBackgroundOpacity.coerceIn(0f, 1f))),
+                .background(Color.Black.copy(alpha = settings.floatingLyricsBackgroundOpacity.coerceIn(0f, 1f)))
+                .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
         if (lyrics.isEmpty() && !isLoading) {
@@ -179,11 +184,28 @@ fun FloatingLyricsBar(
                 .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f, fill = false)) {
+        FloatingLyricsBarContent(title, artists, onOpenLyricsSettings, onOpenSettings, onLock, onHide, buttonSize, Color.White, false)
+    }
+}
+
+@Composable
+fun RowScope.FloatingLyricsBarContent(
+    title: String?,
+    artists: List<ArtistTiny>?,
+    onOpenLyricsSettings: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onLock: (() -> Unit)?,
+    onHide: () -> Unit,
+    buttonSize: Dp,
+    contentColor: Color,
+    fillWidth: Boolean,
+) {
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Column(Modifier.weight(1f, fill = fillWidth)) {
             Text(
                 text = title?.takeIf(String::isNotBlank) ?: stringResource(Res.string.floating_lyrics_title),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -194,7 +216,7 @@ fun FloatingLyricsBar(
                     Text(
                         text = it,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = contentColor.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -232,8 +254,9 @@ private fun BarButton(
     size: Dp,
     onClick: () -> Unit,
 ) {
+    val tint = LocalContentColor.current
     IconButton(onClick = onClick, modifier = Modifier.size(size)) {
-        Icon(painter = icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(size * 0.5f))
+        Icon(painter = icon, contentDescription = description, tint = tint, modifier = Modifier.size(size * 0.5f))
     }
 }
 

@@ -106,6 +106,7 @@ import com.metrolist.shared.constants.ExplicitOnlyKey
 import com.metrolist.shared.constants.ExpressiveMiniPlayerArtworkPlaybackKey
 import com.metrolist.shared.constants.ExpressiveMiniPlayerCookieArtworkKey
 import com.metrolist.shared.constants.ExpressiveMiniPlayerShapeMotionKey
+import com.metrolist.shared.constants.FloatingLyricsAlwaysShowControlsKey
 import com.metrolist.shared.constants.FloatingNavBarKey
 import com.metrolist.shared.constants.FloatingTopBarKey
 import com.metrolist.shared.constants.ForceBottomNavBarKey
@@ -674,6 +675,7 @@ class Settings(
     /** Where the active line sits in the window, as a share of its height from the top. */
     var floatingLyricsActiveLinePosition by preference(0.2f)
     var floatingLyricsClickThrough by preference(false)
+    var floatingLyricsAlwaysShowControls by preference(FloatingLyricsAlwaysShowControlsKey, false)
     var floatingLyricsBarAtTop by preference(false)
     var floatingLyricsHideWhenPaused by preference(false)
 

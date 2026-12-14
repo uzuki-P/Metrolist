@@ -487,7 +487,7 @@ private fun StandardMiniplayer(
                         if (!isListenTogetherGuest) {
                             Spacer(Modifier.height(if (adaptive && !showMetadata) 16.dp else 8.dp))
 
-                            PlaybackControls(colorScheme)
+                            MiniplayerPlaybackControls(colorScheme)
                         }
                     }
                 }
@@ -876,7 +876,10 @@ private fun FocusModeMiniplayer(
 }
 
 @Composable
-private fun PlaybackControls(colorScheme: ColorScheme) {
+internal fun MiniplayerPlaybackControls(
+    colorScheme: ColorScheme,
+    modifier: Modifier = Modifier.width(180.dp),
+) {
     val backInteractionSource = remember { MutableInteractionSource() }
     val nextInteractionSource = remember { MutableInteractionSource() }
     val playPauseInteractionSource = remember { MutableInteractionSource() }
@@ -920,7 +923,7 @@ private fun PlaybackControls(colorScheme: ColorScheme) {
     )
 
     Row(
-        modifier = Modifier.width(180.dp).height(40.dp),
+        modifier = modifier.height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FilledIconButton(
@@ -988,7 +991,7 @@ private fun PlaybackControls(colorScheme: ColorScheme) {
 }
 
 @Composable
-private fun MiniplayerProgress(
+internal fun MiniplayerProgress(
     colorScheme: ColorScheme,
     enabled: Boolean,
     modifier: Modifier = Modifier,

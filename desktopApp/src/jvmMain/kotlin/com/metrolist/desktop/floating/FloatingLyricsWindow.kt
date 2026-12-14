@@ -5,34 +5,53 @@
 
 package com.metrolist.desktop.floating
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.metrolist.desktop.state.app.UiState
+import com.metrolist.desktop.state.playback.ListenTogetherState
 import com.metrolist.desktop.state.playback.LyricsState
 import com.metrolist.desktop.state.playback.PlayerState
+import com.metrolist.desktop.ui.components.AsyncImage
+import com.metrolist.desktop.ui.components.MiniplayerPlaybackControls
+import com.metrolist.desktop.ui.components.MiniplayerProgress
 import com.metrolist.desktop.ui.theme.MetrolistTheme
 import com.metrolist.desktop.utils.ComposeTrayManager
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.floating_lyrics_title
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.ui.components.lyrics.FloatingLyricsBar
+import com.metrolist.shared.ui.components.lyrics.FloatingLyricsBarContent
 import com.metrolist.shared.ui.components.lyrics.FloatingLyricsContent
 import com.metrolist.shared.ui.components.lyrics.FloatingLyricsFrame
 import com.metrolist.shared.ui.settings.SettingsPageId
@@ -200,11 +219,16 @@ private fun FloatingLyricsWindowContent(
     }
 
     var hovered by remember { mutableStateOf(false) }
+    val pinned = settings.floatingLyricsAlwaysShowControls && !clickThrough
+    LaunchedEffect(window, pinned) {
+        val minHeight = if (pinned) PINNED_MIN_HEIGHT else FLOATING_LYRICS_MIN_HEIGHT
+        window.minimumSize = Dimension(FLOATING_LYRICS_MIN_WIDTH, minHeight)
+    }
     val lyrics = LyricsState.currentLyricsEntries
     val dragHandle = Modifier.windowDragHandle(window, support)
     MetrolistTheme(seedColor = UiState.seedColor) {
         FloatingLyricsFrame(
-            barVisible = hovered && !clickThrough,
+            barVisible = pinned || (hovered && !clickThrough),
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -229,24 +253,85 @@ private fun FloatingLyricsWindowContent(
                     currentPositionFlow = PlayerState.playbackPosition,
                     positionReader = PlayerState::currentMediaPositionMs,
                     onSeek = { positionMs, source -> if (settings.lyricsClickToSeek) PlayerState.seekToPosition(positionMs, source) },
+                    contentPadding =
+                        when {
+                            !pinned -> PaddingValues()
+                            settings.floatingLyricsBarAtTop -> PaddingValues(top = PANEL_INSET)
+                            else -> PaddingValues(bottom = PANEL_INSET)
+                        },
                     // With nothing to scroll, the whole window moves it.
                     modifier = Modifier.fillMaxSize().then(if (lyrics.isEmpty()) dragHandle else Modifier),
                 )
                 if (!clickThrough) WindowResizeZones(window, support)
             },
             bar = {
-                FloatingLyricsBar(
-                    title = PlayerState.currentTrack?.title,
-                    artists = PlayerState.currentTrack?.artists,
-                    onOpenLyricsSettings = { openSettingsPage(SettingsPageId.LYRICS) },
-                    onOpenSettings = { openSettingsPage(SettingsPageId.FLOATING_LYRICS) },
+                FloatingPlaybackPanel(
+                    dragHandle = dragHandle,
                     onLock = if (support.supportsClickThrough) ({ settings.floatingLyricsClickThrough = true }) else null,
-                    onHide = { settings.floatingLyricsEnabled = false },
-                    buttonSize = 32.dp,
-                    modifier = Modifier.widthIn(max = BAR_MAX_WIDTH).then(dragHandle),
                 )
             },
         )
+    }
+}
+
+@Composable
+private fun FloatingPlaybackPanel(
+    dragHandle: Modifier,
+    onLock: (() -> Unit)?,
+) {
+    val settings = Settings.shared
+    val colors = MaterialTheme.colorScheme
+    val guest = ListenTogetherState.isListenTogetherGuest()
+    val track = PlayerState.currentTrack
+    BoxWithConstraints(
+        Modifier
+            .widthIn(max = BAR_MAX_WIDTH)
+            .fillMaxWidth()
+            .background(
+                colors.surfaceContainer.copy(alpha = 0.68f + 0.24f * settings.floatingLyricsBackgroundOpacity),
+                RoundedCornerShape(16.dp),
+            ).padding(horizontal = 8.dp),
+    ) {
+        val compact = maxWidth < 320.dp
+        Column {
+            // Only the header moves the window, leaving horizontal drags to the seek bar.
+            Row(
+                modifier = Modifier.fillMaxWidth().height(HEADER_HEIGHT).then(dragHandle),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(
+                    url = PlayerState.currentArtworkUrl.orEmpty(),
+                    artworkPreview = PlayerState.artworkPreview,
+                    modifier = Modifier.size(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentScale = if (settings.cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
+                )
+                Spacer(Modifier.width(8.dp))
+                FloatingLyricsBarContent(
+                    title = track?.title,
+                    artists = track?.artists,
+                    onOpenLyricsSettings = { openSettingsPage(SettingsPageId.LYRICS) },
+                    onOpenSettings = { openSettingsPage(SettingsPageId.FLOATING_LYRICS) },
+                    onLock = onLock,
+                    onHide = { settings.floatingLyricsEnabled = false },
+                    buttonSize = if (compact) 26.dp else 32.dp,
+                    contentColor = colors.onSurface,
+                    fillWidth = true,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(PLAYBACK_HEIGHT),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!guest) {
+                    MiniplayerPlaybackControls(colors, Modifier.width(if (compact) 128.dp else 172.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                key(track?.id) {
+                    MiniplayerProgress(colors, enabled = !guest, modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 
@@ -257,6 +342,10 @@ private fun openSettingsPage(page: SettingsPageId) {
     ComposeTrayManager.showWindow()
 }
 
+private val HEADER_HEIGHT = 44.dp
+private val PLAYBACK_HEIGHT = 48.dp
+private val PANEL_INSET = HEADER_HEIGHT + PLAYBACK_HEIGHT + 12.dp
+private const val PINNED_MIN_HEIGHT = 168
 private val BAR_MAX_WIDTH = 520.dp
 private const val PAUSE_HIDE_DELAY_MS = 1_500L
 private const val PLACEMENT_FRAMES = 5
