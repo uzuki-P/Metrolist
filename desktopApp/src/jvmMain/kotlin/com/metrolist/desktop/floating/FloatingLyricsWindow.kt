@@ -6,7 +6,8 @@
 package com.metrolist.desktop.floating
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -245,8 +245,10 @@ private fun FloatingLyricsWindowContent(
     val lyrics = LyricsState.currentLyricsEntries
     val dragHandle = Modifier.windowDragHandle(window, support)
     MetrolistTheme(seedColor = UiState.seedColor) {
+        val headerVisible = pinned || interactive
+        val headerInset by animateDpAsState(if (headerVisible) HEADER_INSET else 0.dp, tween(150))
         FloatingLyricsFrame(
-            barVisible = pinned || interactive,
+            barVisible = headerVisible,
             modifier =
                 Modifier
                     .fillMaxSize()
@@ -279,8 +281,8 @@ private fun FloatingLyricsWindowContent(
                     onSeek = { positionMs, source -> if (settings.lyricsClickToSeek) PlayerState.seekToPosition(positionMs, source) },
                     contentPadding =
                         PaddingValues(
-                            top = if (pinned && settings.floatingLyricsBarAtTop) HEADER_INSET else 0.dp,
-                            bottom = FOOTER_HEIGHT + if (pinned && !settings.floatingLyricsBarAtTop) HEADER_INSET else 0.dp,
+                            top = if (settings.floatingLyricsBarAtTop) headerInset else 0.dp,
+                            bottom = FOOTER_HEIGHT + if (settings.floatingLyricsBarAtTop) 0.dp else headerInset,
                         ),
                     // With nothing to scroll, the whole window moves it.
                     modifier = Modifier.fillMaxSize().then(if (lyrics.isEmpty()) dragHandle else Modifier),
@@ -290,6 +292,7 @@ private fun FloatingLyricsWindowContent(
             },
             bar = {
                 FloatingTrackHeader(
+                    interactive = interactive,
                     dragHandle = dragHandle,
                     onLock = if (support.supportsClickThrough) ({ settings.floatingLyricsClickThrough = true }) else null,
                 )
@@ -300,21 +303,17 @@ private fun FloatingLyricsWindowContent(
 
 @Composable
 private fun FloatingTrackHeader(
+    interactive: Boolean,
     dragHandle: Modifier,
     onLock: (() -> Unit)?,
 ) {
     val settings = Settings.shared
-    val colors = MaterialTheme.colorScheme
+    val foreground by animateColorAsState(if (interactive) Color.White else Color.White.copy(alpha = 0.78f))
     val track = PlayerState.currentTrack
     BoxWithConstraints(
         Modifier
-            .padding(bottom = if (settings.floatingLyricsBarAtTop) 0.dp else FOOTER_HEIGHT)
-            .widthIn(max = BAR_MAX_WIDTH)
             .fillMaxWidth()
-            .background(
-                colors.surfaceContainer.copy(alpha = 0.68f + 0.24f * settings.floatingLyricsBackgroundOpacity),
-                RoundedCornerShape(16.dp),
-            ).padding(horizontal = 8.dp),
+            .padding(start = 8.dp, end = 4.dp, bottom = if (settings.floatingLyricsBarAtTop) 0.dp else FOOTER_HEIGHT),
     ) {
         val compact = maxWidth < 320.dp
         Row(
@@ -324,8 +323,8 @@ private fun FloatingTrackHeader(
             AsyncImage(
                 url = PlayerState.currentArtworkUrl.orEmpty(),
                 artworkPreview = PlayerState.artworkPreview,
-                modifier = Modifier.size(32.dp),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.size(30.dp),
+                shape = RoundedCornerShape(7.dp),
                 contentScale = if (settings.cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
             )
             Spacer(Modifier.width(8.dp))
@@ -337,7 +336,7 @@ private fun FloatingTrackHeader(
                 onLock = onLock,
                 onHide = { settings.floatingLyricsEnabled = false },
                 buttonSize = if (compact) 26.dp else 28.dp,
-                contentColor = colors.onSurface,
+                contentColor = foreground,
                 fillWidth = true,
             )
         }
@@ -438,11 +437,10 @@ private fun openSettingsPage(page: SettingsPageId) {
     ComposeTrayManager.showWindow()
 }
 
-private val HEADER_HEIGHT = 40.dp
+private val HEADER_HEIGHT = 36.dp
 private val FOOTER_HEIGHT = 40.dp
 private val HEADER_INSET = HEADER_HEIGHT + 12.dp
-private const val PINNED_MIN_HEIGHT = 156
-private val BAR_MAX_WIDTH = 520.dp
+private const val PINNED_MIN_HEIGHT = 152
 private const val PAUSE_HIDE_DELAY_MS = 1_500L
 private const val PLACEMENT_FRAMES = 5
 private const val SHOW_POLL_MS = 50L
