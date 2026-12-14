@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
@@ -504,7 +506,7 @@ private fun StandardMiniplayer(
 
                 if (showProgress) {
                     MiniplayerProgress(
-                        colorScheme = colorScheme,
+                        color = colorScheme.primary,
                         enabled = !isListenTogetherGuest,
                         modifier =
                             Modifier
@@ -861,7 +863,7 @@ private fun FocusModeMiniplayer(
                     }
 
                     MiniplayerProgress(
-                        colorScheme = colorScheme,
+                        color = colorScheme.primary,
                         enabled = !isListenTogetherGuest,
                         modifier =
                             Modifier
@@ -990,11 +992,12 @@ private fun PlaybackControls(colorScheme: ColorScheme) {
 
 @Composable
 internal fun MiniplayerProgress(
-    colorScheme: ColorScheme,
+    color: Color,
     enabled: Boolean,
     modifier: Modifier = Modifier,
     style: SliderStyle = Settings.shared.sliderStyle,
     trackThicknessDp: Float = Settings.shared.sliderTrackThicknessDp,
+    showSlimThumb: Boolean = false,
 ) {
     val isLive = playerIsLiveStream()
     val canSeek = enabled && !isLive
@@ -1030,18 +1033,29 @@ internal fun MiniplayerProgress(
             modifier = modifier,
             style = style,
             trackThicknessDp = trackThicknessDp,
-            color = colorScheme.primary,
+            color = color,
         )
     } else {
+        val progress = {
+            when {
+                isDragging || pendingSeekTargetMs != null -> sliderValue
+                playerDuration > 0L -> (smoothPosition.longValue.toFloat() / playerDuration).coerceIn(0f, 1f)
+                else -> 0f
+            }
+        }
+        val thumb =
+            if (showSlimThumb && style == SliderStyle.SLIM && canSeek && playerDuration > 0L) {
+                Modifier.drawWithContent {
+                    drawContent()
+                    val fraction = if (layoutDirection == LayoutDirection.Rtl) 1f - progress() else progress()
+                    drawCircle(color, 5.dp.toPx(), Offset(size.width * fraction, center.y))
+                }
+            } else {
+                Modifier
+            }
         PlayerSlider(
             value = if (isDragging || pendingSeekTargetMs != null) sliderValue else sampledProgress.coerceIn(0f, 1f),
-            valueProvider = {
-                when {
-                    isDragging || pendingSeekTargetMs != null -> sliderValue
-                    playerDuration > 0L -> (smoothPosition.longValue.toFloat() / playerDuration).coerceIn(0f, 1f)
-                    else -> 0f
-                }
-            },
+            valueProvider = progress,
             onValueChange = {
                 if (canSeek) {
                     if (!isDragging) {
@@ -1063,11 +1077,12 @@ internal fun MiniplayerProgress(
             style = style,
             trackThicknessDp = trackThicknessDp,
             isPlaying = PlayerState.isPlaying,
-            color = colorScheme.primary,
+            color = color,
             bufferedValueProvider = { PlayerState.bufferedProgress },
             enabled = canSeek,
             modifier =
                 modifier
+                    .then(thumb)
                     .onSizeChanged { sliderWidthPx = it.width }
                     .semantics { contentDescription = playbackPositionDescription },
         )

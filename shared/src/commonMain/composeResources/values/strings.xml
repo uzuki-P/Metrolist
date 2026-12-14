@@ -3472,7 +3472,7 @@
     <string name="floating_lyrics_window">Window</string>
     <string name="floating_lyrics_settings">Floating lyrics settings</string>
     <string name="floating_lyrics_always_show_controls">Always show controls</string>
-    <string name="floating_lyrics_always_show_controls_description">Keep the artwork and playback controls visible when the pointer leaves the window. Click-through mode hides them.</string>
+    <string name="floating_lyrics_always_show_controls_description">Keep the artwork and window controls visible. Playback controls stay at the bottom and activate on hover unless click-through is on.</string>
     <string name="floating_lyrics_bar_at_top">Controls at the top</string>
     <string name="floating_lyrics_bar_at_top_description">Show the control bar at the top of the window instead of the bottom.</string>
     <string name="floating_lyrics_hide_when_paused">Hide while paused</string>

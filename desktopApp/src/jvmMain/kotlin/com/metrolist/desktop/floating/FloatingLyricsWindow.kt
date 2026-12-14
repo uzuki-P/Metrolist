@@ -5,9 +5,9 @@
 
 package com.metrolist.desktop.floating
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,10 +23,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.SwingWindow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -233,6 +235,8 @@ private fun FloatingLyricsWindowContent(
     }
 
     var hovered by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    val interactive = (hovered || pressed) && !clickThrough
     val pinned = settings.floatingLyricsAlwaysShowControls && !clickThrough
     LaunchedEffect(window, pinned) {
         val minHeight = if (pinned) PINNED_MIN_HEIGHT else FLOATING_LYRICS_MIN_HEIGHT
@@ -242,14 +246,20 @@ private fun FloatingLyricsWindowContent(
     val dragHandle = Modifier.windowDragHandle(window, support)
     MetrolistTheme(seedColor = UiState.seedColor) {
         FloatingLyricsFrame(
-            barVisible = pinned || (hovered && !clickThrough),
+            barVisible = pinned || interactive,
             modifier =
                 Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
-                                when (awaitPointerEvent().type) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                // Keep a seek in progress active if the pointer crosses the window edge.
+                                val inFooter = event.changes.any { it.position.y >= size.height - FOOTER_HEIGHT.toPx() }
+                                pressed =
+                                    event.changes.any { it.pressed } &&
+                                    (pressed || (hovered && inFooter && event.type == PointerEventType.Press))
+                                when (event.type) {
                                     PointerEventType.Enter -> hovered = true
                                     PointerEventType.Exit -> hovered = false
                                     else -> Unit
@@ -268,18 +278,18 @@ private fun FloatingLyricsWindowContent(
                     positionReader = PlayerState::currentMediaPositionMs,
                     onSeek = { positionMs, source -> if (settings.lyricsClickToSeek) PlayerState.seekToPosition(positionMs, source) },
                     contentPadding =
-                        when {
-                            !pinned -> PaddingValues()
-                            settings.floatingLyricsBarAtTop -> PaddingValues(top = PANEL_INSET)
-                            else -> PaddingValues(bottom = PANEL_INSET)
-                        },
+                        PaddingValues(
+                            top = if (pinned && settings.floatingLyricsBarAtTop) HEADER_INSET else 0.dp,
+                            bottom = FOOTER_HEIGHT + if (pinned && !settings.floatingLyricsBarAtTop) HEADER_INSET else 0.dp,
+                        ),
                     // With nothing to scroll, the whole window moves it.
                     modifier = Modifier.fillMaxSize().then(if (lyrics.isEmpty()) dragHandle else Modifier),
                 )
+                FloatingPlaybackFooter(interactive, Modifier.align(Alignment.BottomCenter))
                 if (!clickThrough) WindowResizeZones(window, support)
             },
             bar = {
-                FloatingPlaybackPanel(
+                FloatingTrackHeader(
                     dragHandle = dragHandle,
                     onLock = if (support.supportsClickThrough) ({ settings.floatingLyricsClickThrough = true }) else null,
                 )
@@ -289,16 +299,16 @@ private fun FloatingLyricsWindowContent(
 }
 
 @Composable
-private fun FloatingPlaybackPanel(
+private fun FloatingTrackHeader(
     dragHandle: Modifier,
     onLock: (() -> Unit)?,
 ) {
     val settings = Settings.shared
     val colors = MaterialTheme.colorScheme
-    val guest = ListenTogetherState.isListenTogetherGuest()
     val track = PlayerState.currentTrack
     BoxWithConstraints(
         Modifier
+            .padding(bottom = if (settings.floatingLyricsBarAtTop) 0.dp else FOOTER_HEIGHT)
             .widthIn(max = BAR_MAX_WIDTH)
             .fillMaxWidth()
             .background(
@@ -307,75 +317,100 @@ private fun FloatingPlaybackPanel(
             ).padding(horizontal = 8.dp),
     ) {
         val compact = maxWidth < 320.dp
-        Column {
-            // Only the header moves the window, leaving horizontal drags to the seek bar.
-            Row(
-                modifier = Modifier.fillMaxWidth().height(HEADER_HEIGHT).then(dragHandle),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AsyncImage(
-                    url = PlayerState.currentArtworkUrl.orEmpty(),
-                    artworkPreview = PlayerState.artworkPreview,
-                    modifier = Modifier.size(32.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    contentScale = if (settings.cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
-                )
-                Spacer(Modifier.width(8.dp))
-                FloatingLyricsBarContent(
-                    title = track?.title,
-                    artists = track?.artists,
-                    onOpenLyricsSettings = { openSettingsPage(SettingsPageId.LYRICS) },
-                    onOpenSettings = { openSettingsPage(SettingsPageId.FLOATING_LYRICS) },
-                    onLock = onLock,
-                    onHide = { settings.floatingLyricsEnabled = false },
-                    buttonSize = if (compact) 26.dp else 28.dp,
-                    contentColor = colors.onSurface,
-                    fillWidth = true,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().height(PLAYBACK_HEIGHT),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!guest) {
-                    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
-                        FloatingPlaybackButtons()
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                key(track?.id) {
-                    MiniplayerProgress(
-                        colorScheme = colors,
-                        enabled = !guest,
-                        modifier = Modifier.weight(1f).padding(end = 6.dp),
-                        style = SliderStyle.SLIM,
-                        trackThicknessDp = 3f,
-                    )
-                }
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(HEADER_HEIGHT).then(dragHandle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                url = PlayerState.currentArtworkUrl.orEmpty(),
+                artworkPreview = PlayerState.artworkPreview,
+                modifier = Modifier.size(32.dp),
+                shape = RoundedCornerShape(10.dp),
+                contentScale = if (settings.cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
+            )
+            Spacer(Modifier.width(8.dp))
+            FloatingLyricsBarContent(
+                title = track?.title,
+                artists = track?.artists,
+                onOpenLyricsSettings = { openSettingsPage(SettingsPageId.LYRICS) },
+                onOpenSettings = { openSettingsPage(SettingsPageId.FLOATING_LYRICS) },
+                onLock = onLock,
+                onHide = { settings.floatingLyricsEnabled = false },
+                buttonSize = if (compact) 26.dp else 28.dp,
+                contentColor = colors.onSurface,
+                fillWidth = true,
+            )
         }
     }
 }
 
 @Composable
-private fun FloatingPlaybackButtons() {
+private fun FloatingPlaybackFooter(
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val guest = ListenTogetherState.isListenTogetherGuest()
+    val enabled = interactive && !guest
+    val colors = MaterialTheme.colorScheme
+    val accent = lerp(colors.primary, Color.White, 0.65f)
+    val foreground by animateColorAsState(if (enabled) Color.White else Color.White.copy(alpha = 0.68f))
+    val progress by animateColorAsState(if (enabled) accent else Color.White.copy(alpha = 0.68f))
+    Row(
+        modifier = modifier.fillMaxWidth().height(FOOTER_HEIGHT).padding(start = 10.dp, end = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FloatingPlaybackButtons(enabled, foreground, accent)
+        Spacer(Modifier.width(8.dp))
+        key(PlayerState.currentTrack?.id) {
+            MiniplayerProgress(
+                color = progress,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+                style = SliderStyle.SLIM,
+                trackThicknessDp = 3f,
+                showSlimThumb = enabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingPlaybackButtons(
+    enabled: Boolean,
+    foreground: Color,
+    accent: Color,
+) {
     val playing = PlayerState.isPlaying
+    val skipColors =
+        IconButtonDefaults.iconButtonColors(
+            contentColor = foreground,
+            disabledContentColor = if (enabled) foreground.copy(alpha = 0.38f) else foreground,
+        )
     IconButton(
         onClick = { PlayerState.skipPrevious() },
-        enabled = PlayerState.canSkipPrevious,
+        enabled = enabled && PlayerState.canSkipPrevious,
+        colors = skipColors,
         modifier = Modifier.size(32.dp),
     ) {
         Icon(MetrolistIcons.Rounded.SkipPrevious, stringResource(Res.string.previous), Modifier.size(18.dp))
     }
     FilledIconButton(
         onClick = { PlayerState.togglePlay() },
+        enabled = enabled,
+        colors =
+            IconButtonDefaults.filledIconButtonColors(
+                containerColor = accent,
+                contentColor = Color.Black,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = foreground,
+            ),
         modifier = Modifier.size(28.dp),
     ) {
         if (PlayerState.isPlaybackLoading) {
             val loading = stringResource(Res.string.loading)
             CircularProgressIndicator(
                 modifier = Modifier.size(14.dp).semantics { contentDescription = loading },
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = if (enabled) Color.Black else foreground,
                 strokeWidth = 2.dp,
             )
         } else {
@@ -386,7 +421,12 @@ private fun FloatingPlaybackButtons() {
             )
         }
     }
-    IconButton(onClick = { PlayerState.skipNext() }, modifier = Modifier.size(32.dp)) {
+    IconButton(
+        onClick = { PlayerState.skipNext() },
+        enabled = enabled,
+        colors = skipColors,
+        modifier = Modifier.size(32.dp),
+    ) {
         Icon(MetrolistIcons.Rounded.SkipNext, stringResource(Res.string.next), Modifier.size(18.dp))
     }
 }
@@ -399,9 +439,9 @@ private fun openSettingsPage(page: SettingsPageId) {
 }
 
 private val HEADER_HEIGHT = 40.dp
-private val PLAYBACK_HEIGHT = 36.dp
-private val PANEL_INSET = HEADER_HEIGHT + PLAYBACK_HEIGHT + 12.dp
-private const val PINNED_MIN_HEIGHT = 152
+private val FOOTER_HEIGHT = 40.dp
+private val HEADER_INSET = HEADER_HEIGHT + 12.dp
+private const val PINNED_MIN_HEIGHT = 156
 private val BAR_MAX_WIDTH = 520.dp
 private const val PAUSE_HIDE_DELAY_MS = 1_500L
 private const val PLACEMENT_FRAMES = 5
