@@ -144,6 +144,7 @@ import com.metrolist.desktop.utils.DesktopNativeCrashRecovery
 import com.metrolist.desktop.utils.DesktopSingleInstance
 import com.metrolist.desktop.utils.DesktopStartup
 import com.metrolist.desktop.utils.DesktopUrlHandler
+import com.metrolist.desktop.utils.DesktopWarmup
 import com.metrolist.desktop.utils.MacDockIcon
 import com.metrolist.desktop.utils.MatugenColors
 import com.metrolist.desktop.utils.NativeMemoryTrimmer
@@ -1399,6 +1400,7 @@ private fun runDesktopApp(args: Array<String>) {
         }
         SkiaCacheCleaner.initialize()
         NativeMemoryTrimmer.initialize()
+        DesktopWarmup.start(applicationScope)
     }
 
     if (WaylandScale.isWayland() && !Settings.shared.waylandDefaultFrameApplied) {

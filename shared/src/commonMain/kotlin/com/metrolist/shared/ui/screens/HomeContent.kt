@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyListDefaults
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -235,7 +234,13 @@ fun HomeContent(
     val itemFadeInSpec = remember(motionScheme) { motionScheme.defaultEffectsSpec<Float>() }
     val itemPlacementSpec = remember(motionScheme) { motionScheme.defaultSpatialSpec<IntOffset>() }
     val itemFadeOutSpec = remember(motionScheme) { motionScheme.fastEffectsSpec<Float>() }
-    val mobileCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 1f) }
+    val cacheWindow =
+        remember {
+            LazyLayoutCacheWindow(
+                aheadFraction = 0.5f,
+                behindFraction = if (isDesktop) 0.5f else 1f,
+            )
+        }
     BoxWithConstraints(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val isWide = maxWidth.widthBreakpoint >= AdaptiveWidthBreakpoint.EXPANDED
         val contentWidth = if (isWide) minOf(maxWidth, ContentMaxWidth) else maxWidth
@@ -245,7 +250,7 @@ fun HomeContent(
 
         DragScrollableColumn(
             state = listState,
-            cacheWindow = if (isDesktop) LazyListDefaults.cacheWindow(listState) else mobileCacheWindow,
+            cacheWindow = cacheWindow,
             modifier = Modifier.fillMaxSize().nestedScroll(scrollConnection).desktopArrowScroll(listState),
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 8.dp),

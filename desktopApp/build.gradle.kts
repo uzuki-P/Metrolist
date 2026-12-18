@@ -942,12 +942,18 @@ afterEvaluate {
         }
         if (name.startsWith("createReleaseDistributable") || name.startsWith("packageRelease")) {
             launcherJvmArgs.addAll(
-                "-Dmetrolist.cds.cache=$cdsCache",
                 "-Xshare:auto",
                 "-XX:+VerifySharedSpaces",
-                "-XX:+AutoCreateSharedArchive",
-                "-XX:SharedArchiveFile=$cdsCache/appcds-$sentryBundleId.jsa",
             )
+            // Dynamic CDS recording (-XX:+AutoCreateSharedArchive) severely slows first-launch
+            // ClassLoader.defineClass1 on Windows (~10x slower startup and 1-2s first-click UI stalls).
+            if (platform != "win") {
+                launcherJvmArgs.addAll(
+                    "-Dmetrolist.cds.cache=$cdsCache",
+                    "-XX:+AutoCreateSharedArchive",
+                    "-XX:SharedArchiveFile=$cdsCache/appcds-$sentryBundleId.jsa",
+                )
+            }
         }
     }
 }
