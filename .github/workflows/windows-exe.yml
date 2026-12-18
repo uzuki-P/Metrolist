@@ -67,9 +67,16 @@ jobs:
           $iconPath = Join-Path $PWD "desktopApp\src\desktopMain\resources\logo.ico"
           $outExe = Join-Path $PWD "dist\Metrolist-Plus-Setup.exe"
           $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
-          if (-not $makensis) { $makensis = "C:\Program Files (x86)\NSIS\makensis.exe" }
+          if (-not $makensis -and (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
+          if (-not $makensis) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Failed to install NSIS (exit code $LASTEXITCODE)" }
+            $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          }
           if (-not (Test-Path $makensis)) { throw "makensis.exe not found" }
-          & $makensis -V2 "-DVERSION=$version" "-DSTAGE_DIR=$stageDir" "-DICON_PATH=$iconPath" "-DOUT_FILE=$outExe" "scripts\windows-installer.nsi"
+          & $makensis /V2 "/DVERSION=$version" "/DSTAGE_DIR=$stageDir" "/DICON_PATH=$iconPath" "/DOUT_FILE=$outExe" "scripts\windows-installer.nsi"
           if ($LASTEXITCODE -ne 0) { throw "NSIS installer build failed with exit code $LASTEXITCODE" }
 
       - name: Stage installer artifact
