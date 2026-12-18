@@ -6,7 +6,7 @@ app_version := `sed -n 's/^appVersion=//p' gradle.properties`
 java_home := env("JAVA_HOME_25", home_directory() / ".local/share/mise/installs/java/temurin-25")
 # Terminals opened from AppImage-hosted editors inject LD_LIBRARY_PATH, which breaks Compose Desktop.
 gradle := "env -u LD_LIBRARY_PATH JAVA_HOME=" + java_home + " ./gradlew"
-apk_output := "androidApp/build/outputs/apk/release/androidApp-release.apk"
+apk_output := "androidApp/build/outputs/apk/standard/release/androidApp-standard-release.apk"
 
 # List available commands.
 default:
@@ -14,7 +14,7 @@ default:
 
 # Build the debug APK and install it on the connected device.
 dev:
-    {{gradle}} :androidApp:installDebug
+    {{gradle}} :androidApp:installStandardDebug
 
 # Run the desktop app from source.
 dev-desktop:
@@ -26,7 +26,7 @@ test:
 
 # Build the release APK and stage a timestamped copy in _apk/.
 stage-apk:
-    {{gradle}} :androidApp:assembleRelease
+    {{gradle}} :androidApp:assembleStandardRelease
     bash scripts/stage-artifact '{{apk_output}}' '{{app_id}}' '{{app_version}}' _apk
 
 # Build and stage the release APK, then upload the staged copy.

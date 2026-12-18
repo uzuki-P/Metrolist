@@ -79,7 +79,7 @@ Screenshot_*.png
 stuff
 .stuff/
 stuff/*
-skills
+/.agents/skills/
 dist/
 tools/
 scripts/.fonts/
