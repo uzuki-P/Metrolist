@@ -1606,7 +1606,7 @@ private fun runDesktopApp(args: Array<String>) {
                     delay(250L)
                 }
                 DesktopImageLoader.clearMemoryCache()
-                SkiaCacheCleaner.purgeNow("window hidden")
+                SkiaCacheCleaner.purgeNow("window hidden", scheduleTrim = false)
                 NativeMemoryTrimmer.trimForBackground()
             }
         }

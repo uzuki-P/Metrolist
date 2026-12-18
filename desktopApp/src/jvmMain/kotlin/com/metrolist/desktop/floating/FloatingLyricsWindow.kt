@@ -57,6 +57,9 @@ import com.metrolist.desktop.ui.components.AsyncImage
 import com.metrolist.desktop.ui.components.MiniplayerProgress
 import com.metrolist.desktop.ui.theme.MetrolistTheme
 import com.metrolist.desktop.utils.ComposeTrayManager
+import com.metrolist.desktop.utils.DesktopImageLoader
+import com.metrolist.desktop.utils.NativeMemoryTrimmer
+import com.metrolist.desktop.utils.SkiaCacheCleaner
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.floating_lyrics_title
 import com.metrolist.shared.generated.resources.loading
@@ -114,7 +117,22 @@ fun FloatingLyricsWindow() {
             pausedLongEnough = true
         }
     }
-    if (!enabled || track == null || (settings.floatingLyricsHideWhenPaused && pausedLongEnough)) return
+    val shouldShow = enabled && track != null && !(settings.floatingLyricsHideWhenPaused && pausedLongEnough)
+    var wasShown by remember { mutableStateOf(false) }
+    LaunchedEffect(shouldShow) {
+        if (shouldShow) {
+            wasShown = true
+        } else if (wasShown) {
+            wasShown = false
+            if (!ComposeTrayManager.windowVisible) {
+                delay(250L)
+                DesktopImageLoader.clearMemoryCache()
+                SkiaCacheCleaner.purgeNow("floating lyrics hidden", scheduleTrim = false)
+                NativeMemoryTrimmer.trimForBackground()
+            }
+        }
+    }
+    if (!shouldShow) return
 
     val support = OverlayWindowSupport.current
     LaunchedEffect(support) {

@@ -14,11 +14,14 @@ object SkiaCacheCleaner {
         AppLogger.info("SkiaCacheCleaner", "lyrics closed, will purge after $pendingPurgeCount song changes")
     }
 
-    fun purgeNow(reason: String) {
+    fun purgeNow(
+        reason: String,
+        scheduleTrim: Boolean = true,
+    ) {
         val beforeFont = Graphics.fontCacheUsed
         val beforeResource = Graphics.resourceCacheTotalUsed
         Graphics.purgeAllCaches()
-        NativeMemoryTrimmer.schedule()
+        if (scheduleTrim) NativeMemoryTrimmer.schedule()
         val afterFont = Graphics.fontCacheUsed
         val afterResource = Graphics.resourceCacheTotalUsed
         AppLogger.info(

@@ -10,6 +10,7 @@ import com.sun.jna.NativeLong
 import com.sun.jna.Platform
 import com.sun.jna.Pointer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,11 +30,13 @@ import kotlin.time.Duration.Companion.milliseconds
 object NativeMemoryTrimmer {
     private const val SETTLE_DELAY_MS = 5_000L
     private const val BACKGROUND_GC_SETTLE_MS = 1_500L
+    private const val BACKGROUND_PERIODIC_TRIM_MS = 45_000L
     private const val ARENA_ENV = "MALLOC_ARENA_MAX"
     private const val LINUX_ARENA_LIMIT = "2"
     private const val CLOSE_RANGE_CLOEXEC = 1 shl 2
 
     private val explicitRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private var backgroundTrimJob: Job? = null
 
     private val trimAction: (() -> Unit)? by lazy {
         runCatching {
@@ -96,8 +99,21 @@ object NativeMemoryTrimmer {
                     explicitRequests,
                 ),
             ) {
-                withContext(Dispatchers.IO) {
-                    val _ = runCatching { trimAction?.invoke() }
+                if (!ComposeTrayManager.windowVisible) {
+                    SkiaCacheCleaner.purgeNow("background playback", scheduleTrim = false)
+                    trimForBackground()
+                } else {
+                    withContext(Dispatchers.IO) {
+                        val _ = runCatching { trimAction?.invoke() }
+                    }
+                }
+            }
+        }
+        AppState.scope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(BACKGROUND_PERIODIC_TRIM_MS.milliseconds)
+                if (!ComposeTrayManager.windowVisible) {
+                    runBackgroundTrimPass()
                 }
             }
         }
@@ -118,18 +134,24 @@ object NativeMemoryTrimmer {
      * uncommits unused heap pages without a stop-the-world pause.
      */
     fun trimForBackground() {
-        AppState.scope.launch(Dispatchers.IO) {
-            System.gc()
-            delay(BACKGROUND_GC_SETTLE_MS.milliseconds)
-            val _ = runCatching { trimAction?.invoke() }
-            if (Platform.isWindows()) {
-                val _ =
-                    runCatching {
-                        val kernel32 = windowsKernel32 ?: return@runCatching
-                        val handle = kernel32.GetCurrentProcess()
-                        kernel32.SetProcessWorkingSetSize(handle, Pointer(-1L), Pointer(-1L))
-                    }
+        backgroundTrimJob?.cancel()
+        backgroundTrimJob =
+            AppState.scope.launch(Dispatchers.IO) {
+                runBackgroundTrimPass()
             }
+    }
+
+    private suspend fun runBackgroundTrimPass() {
+        System.gc()
+        delay(BACKGROUND_GC_SETTLE_MS.milliseconds)
+        val _ = runCatching { trimAction?.invoke() }
+        if (Platform.isWindows()) {
+            val _ =
+                runCatching {
+                    val kernel32 = windowsKernel32 ?: return@runCatching
+                    val handle = kernel32.GetCurrentProcess()
+                    kernel32.SetProcessWorkingSetSize(handle, Pointer(-1L), Pointer(-1L))
+                }
         }
     }
 

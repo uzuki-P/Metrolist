@@ -68,6 +68,7 @@ import com.metrolist.shared.model.LyricsEntry
 import com.metrolist.shared.model.WordTimestamp
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.settings.Settings
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.sin
@@ -126,11 +127,20 @@ internal fun FloatingLyricsViewport(
         } else {
             null
         }
-    LaunchedEffect(songId, isPlaying, positionReader == null) {
+    val hasWordTiming =
+        remember(lyrics, style.wordAnimation) {
+            style.wordAnimation != FloatingLyricsWordAnimation.NONE &&
+                lyrics.any { !it.words.isNullOrEmpty() }
+        }
+    LaunchedEffect(songId, isPlaying, positionReader == null, hasWordTiming) {
         if (reader == null) return@LaunchedEffect
         position.longValue = reader?.invoke() ?: 0L
         while (isPlaying) {
-            withFrameMillis { }
+            if (hasWordTiming) {
+                withFrameMillis { }
+            } else {
+                delay(LINE_ONLY_POLL_MS)
+            }
             position.longValue = reader?.invoke() ?: 0L
         }
     }
@@ -318,13 +328,14 @@ private fun OutlinedLyricText(
         val layout = remember(text, textStyle, widthPx) { measurer.measure(text, textStyle, constraints = Constraints.fixedWidth(widthPx)) }
         val wordBounds = remember(layout, ranges) { ranges?.map { layout.getPathForRange(it.start, it.end).getBounds() } }
         val stroke = remember(outlinePx) { Stroke(width = outlinePx, join = StrokeJoin.Round) }
+        val cutout = remember { Path() }
         val fontPx = with(LocalDensity.current) { textStyle.fontSize.toPx() }
         Canvas(Modifier.fillMaxWidth().height(with(LocalDensity.current) { layout.size.height.toDp() })) {
-            val position = positionProvider?.invoke()
-            if (ranges == null || wordBounds == null || position == null) {
+            if (ranges == null || wordBounds == null || positionProvider == null) {
                 drawLyricLayer(layout, color, outline, stroke)
                 return@Canvas
             }
+            val position = positionProvider.invoke()
             val pad = outlinePx + fontPx * GLOW_BLUR_RATIO
             val words =
                 ranges.mapIndexed { index, range ->
@@ -338,19 +349,27 @@ private fun OutlinedLyricText(
                         }
                     SungWord(wordBounds[index], progress, lift, glow)
                 }
-            val lifted = words.filter { it.lift > 0f }
-            // Lifted words are cut out of the line and drawn again higher up, so nothing shows twice.
-            val cutout = Path().apply { lifted.forEach { addRect(it.bounds.inflateVertically(pad)) } }
-            clipPath(cutout, ClipOp.Difference) {
+            val hasLifted = words.any { it.lift > 0f }
+            if (!hasLifted) {
                 drawLyricLayer(layout, color, outline, stroke)
-                words.filter { it.lift == 0f }.forEach { drawSungWord(layout, it, litColor, fontPx, pad) }
-            }
-            lifted.forEach { word ->
-                translate(top = -word.lift) {
-                    clipRect(word.bounds.left, word.bounds.top - pad, word.bounds.right, word.bounds.bottom + pad) {
-                        drawLyricLayer(layout, color, outline, stroke)
+                words.forEach { drawSungWord(layout, it, litColor, fontPx, pad) }
+            } else {
+                // Lifted words are cut out of the line and drawn again higher up, so nothing shows twice.
+                cutout.reset()
+                words.forEach { if (it.lift > 0f) cutout.addRect(it.bounds.inflateVertically(pad)) }
+                clipPath(cutout, ClipOp.Difference) {
+                    drawLyricLayer(layout, color, outline, stroke)
+                    words.forEach { if (it.lift == 0f) drawSungWord(layout, it, litColor, fontPx, pad) }
+                }
+                words.forEach { word ->
+                    if (word.lift > 0f) {
+                        translate(top = -word.lift) {
+                            clipRect(word.bounds.left, word.bounds.top - pad, word.bounds.right, word.bounds.bottom + pad) {
+                                drawLyricLayer(layout, color, outline, stroke)
+                            }
+                            drawSungWord(layout, word, litColor, fontPx, pad)
+                        }
                     }
-                    drawSungWord(layout, word, litColor, fontPx, pad)
                 }
             }
         }
@@ -545,3 +564,4 @@ private const val SWEEP_EDGE_RATIO = 0.5f
 private const val GLOW_ALPHA = 0.75f
 private const val GLOW_BLUR_RATIO = 0.45f
 private const val GLOW_FADE_MS = 400f
+private const val LINE_ONLY_POLL_MS = 100L
