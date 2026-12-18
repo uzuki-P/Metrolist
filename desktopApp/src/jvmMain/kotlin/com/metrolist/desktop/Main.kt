@@ -85,7 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
-import coil3.compose.setSingletonImageLoaderFactory
+import coil3.SingletonImageLoader
 import com.materialkolor.ktx.isLight
 import com.materialkolor.utils.ColorUtils
 import com.metrolist.desktop.backup.DesktopAutomaticBackupScheduler
@@ -317,14 +317,13 @@ fun DesktopWindowScope.App(
     toggleWindowFullscreen: () -> Unit,
     checkDarkMode: (Boolean) -> Unit,
     isLinux: Boolean = false,
+    playbackController: DesktopPlaybackController = remember { DesktopPlaybackController(AppState.scope) },
 ) {
     val clipboard = LocalClipboard.current
     DisposableEffect(clipboard) {
         AppState.bindClipboard(clipboard)
         onDispose { AppState.unbindClipboard(clipboard) }
     }
-    val playbackController = remember { DesktopPlaybackController(AppState.scope) }
-    RemoteApiHost(remember { GlobalContext.get().get<MusicDatabase>() }, playbackController)
     val downloadStates = LibraryState.downloadStates
     val downloadedSongIds = remember(downloadStates) { downloadStates.filterValues { it == DownloadState.DOWNLOADED }.keys }
     NavigationContentProvider(
@@ -388,10 +387,6 @@ private fun DesktopWindowScope.AppContent(
         var isRootFocused by remember { mutableStateOf(false) }
         var isPlayerBackgroundFocused by remember { mutableStateOf(false) }
         val lastFmBrowser = remember { LastFmArtistBrowser().also { LastFM.renderedPageLoader = it::load } }
-        setSingletonImageLoaderFactory { context ->
-            DesktopImageLoader.create(context)
-        }
-        UpdateArtworkTheme()
         SupportPrompt()
         val matugenEnabled = Settings.shared.matugenTheme
         LaunchedEffect(matugenEnabled) {
@@ -1415,6 +1410,7 @@ private fun runDesktopApp(args: Array<String>) {
 
     applicationScope.launch(Dispatchers.IO) { ThemeUtils.observeSystemTheme() }
     startupJob = applicationScope.launch { initializeBackend() }
+    SingletonImageLoader.setSafe { context -> DesktopImageLoader.create(context) }
 
     desktopApplication {
         if (!uiVisible) {
@@ -1590,6 +1586,31 @@ private fun runDesktopApp(args: Array<String>) {
             }
         }
 
+        val playbackController = remember { DesktopPlaybackController(AppState.scope) }
+        if (backendReady) {
+            RemoteApiHost(remember { GlobalContext.get().get<MusicDatabase>() }, playbackController)
+            UpdateArtworkTheme()
+        }
+
+        val mainWindowVisible = ComposeTrayManager.windowVisible
+        val unmountWhenHidden = !WaylandScale.isNativeWaylandActive()
+        var mountMainWindow by remember { mutableStateOf(true) }
+        LaunchedEffect(mainWindowVisible, backendReady) {
+            if (mainWindowVisible || !backendReady) {
+                mountMainWindow = true
+            } else {
+                // Wait briefly before disposing so quick minimize/restore does not flicker.
+                delay(2_000L)
+                if (unmountWhenHidden) {
+                    mountMainWindow = false
+                    delay(250L)
+                }
+                DesktopImageLoader.clearMemoryCache()
+                SkiaCacheCleaner.purgeNow("window hidden")
+                NativeMemoryTrimmer.trimForBackground()
+            }
+        }
+
         val appTitle = if (BuildConfig.DEBUG) "Metrolist Debug" else "Metrolist"
         val windowTitle =
             if (backendReady) {
@@ -1600,7 +1621,8 @@ private fun runDesktopApp(args: Array<String>) {
             } else {
                 appTitle
             }
-        DesktopWindow(
+        if (mountMainWindow) {
+            DesktopWindow(
             onCloseRequest = { minimizeToTrayOrClose() },
             title = windowTitle,
             state = windowState,
@@ -1951,7 +1973,7 @@ private fun runDesktopApp(args: Array<String>) {
                         startup.frameDrawn(backendReady = true)
                     },
                 ) {
-                    WindowVisibility(this@DesktopWindow, windowState, windowShown = ComposeTrayManager.windowVisible) {
+                    WindowVisibility(this@DesktopWindow, windowState, windowShown = mainWindowVisible) {
                         val mainWindowVisibility = LocalVisualWorkActive.current
                         LaunchedEffect(mainWindowVisibility) {
                             try {
@@ -1973,12 +1995,14 @@ private fun runDesktopApp(args: Array<String>) {
                                     toggleWindowFullscreen = toggleFullscreen,
                                     checkDarkMode = { areWeInDarkMode.value = it },
                                     isLinux = isLinux,
+                                    playbackController = playbackController,
                                 )
                             }
                         }
                     }
                 }
             }
+        }
         }
 
         // Outside the main window, so it keeps fetching and showing lyrics while that is in the tray.

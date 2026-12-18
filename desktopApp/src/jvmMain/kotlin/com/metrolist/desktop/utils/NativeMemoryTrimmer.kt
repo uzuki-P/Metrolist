@@ -28,6 +28,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 object NativeMemoryTrimmer {
     private const val SETTLE_DELAY_MS = 5_000L
+    private const val BACKGROUND_GC_SETTLE_MS = 1_500L
     private const val ARENA_ENV = "MALLOC_ARENA_MAX"
     private const val LINUX_ARENA_LIMIT = "2"
     private const val CLOSE_RANGE_CLOEXEC = 1 shl 2
@@ -102,8 +103,34 @@ object NativeMemoryTrimmer {
         }
     }
 
+    private val windowsKernel32: WindowsKernel32? by lazy {
+        if (!Platform.isWindows()) return@lazy null
+        runCatching { Native.load("kernel32", WindowsKernel32::class.java) }.getOrNull()
+    }
+
     fun schedule() {
         explicitRequests.tryEmit(Unit)
+    }
+
+    /**
+     * Reclaims managed and native memory after the main window is hidden to the tray.
+     * With `-XX:+ExplicitGCInvokesConcurrent`, `System.gc()` triggers a concurrent G1 cycle that
+     * uncommits unused heap pages without a stop-the-world pause.
+     */
+    fun trimForBackground() {
+        AppState.scope.launch(Dispatchers.IO) {
+            System.gc()
+            delay(BACKGROUND_GC_SETTLE_MS.milliseconds)
+            val _ = runCatching { trimAction?.invoke() }
+            if (Platform.isWindows()) {
+                val _ =
+                    runCatching {
+                        val kernel32 = windowsKernel32 ?: return@runCatching
+                        val handle = kernel32.GetCurrentProcess()
+                        kernel32.SetProcessWorkingSetSize(handle, Pointer(-1L), Pointer(-1L))
+                    }
+            }
+        }
     }
 
     internal suspend fun trimAfterEvents(
@@ -135,6 +162,16 @@ object NativeMemoryTrimmer {
 
     private interface WindowsAllocator : Library {
         fun _heapmin(): Int
+    }
+
+    private interface WindowsKernel32 : Library {
+        fun GetCurrentProcess(): Pointer
+
+        fun SetProcessWorkingSetSize(
+            process: Pointer,
+            minimumWorkingSetSize: Pointer,
+            maximumWorkingSetSize: Pointer,
+        ): Boolean
     }
 
     private interface MacAllocator : Library {

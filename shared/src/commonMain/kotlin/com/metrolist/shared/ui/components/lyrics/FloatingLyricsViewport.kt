@@ -68,7 +68,6 @@ import com.metrolist.shared.model.LyricsEntry
 import com.metrolist.shared.model.WordTimestamp
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.settings.Settings
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.sin
@@ -120,9 +119,13 @@ internal fun FloatingLyricsViewport(
 ) {
     val offsetMs = LyricsUtils.combinedLyricsOffsetMs(timingOffsetMs, Settings.shared.globalLyricsOffsetMs)
     val position = remember { mutableLongStateOf(0L) }
-    val positionFlow = remember(currentPositionFlow) { currentPositionFlow ?: MutableStateFlow(0L) }
-    val flowPosition by positionFlow.collectAsState()
     val reader by rememberUpdatedState(positionReader)
+    val flowPositionState =
+        if (positionReader == null && currentPositionFlow != null) {
+            currentPositionFlow.collectAsState()
+        } else {
+            null
+        }
     LaunchedEffect(songId, isPlaying, positionReader == null) {
         if (reader == null) return@LaunchedEffect
         position.longValue = reader?.invoke() ?: 0L
@@ -131,7 +134,7 @@ internal fun FloatingLyricsViewport(
             position.longValue = reader?.invoke() ?: 0L
         }
     }
-    val lyricsPosition = { (if (positionReader != null) position.longValue else flowPosition) + offsetMs }
+    val lyricsPosition = { (if (positionReader != null) position.longValue else (flowPositionState?.value ?: 0L)) + offsetMs }
 
     val isSynced = remember(lyrics) { LyricsUtils.hasPlaybackTiming(lyrics) }
     val active by remember(lyrics, offsetMs) {
@@ -154,6 +157,17 @@ internal fun FloatingLyricsViewport(
         val topPadding = if (isSynced) maxHeight * style.activeLinePosition else 0.dp
         val bottomPadding = if (isSynced) maxHeight - topPadding else 0.dp
         val fadePx = with(density) { (style.mainSp * 1.5f).sp.toPx() }
+        val maxHeightPx = with(density) { maxHeight.toPx() }
+        val fadeBrush =
+            remember(fadePx, maxHeightPx) {
+                val fade = if (maxHeightPx > 0f) (fadePx / maxHeightPx).coerceAtMost(0.4f) else 0f
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    fade to Color.Black,
+                    1f - fade to Color.Black,
+                    1f to Color.Transparent,
+                )
+            }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
@@ -164,17 +178,7 @@ internal fun FloatingLyricsViewport(
                     .drawWithContent {
                         drawContent()
                         // Past lines fade out under the top edge; the stack fades at the bottom edge.
-                        val fade = (fadePx / size.height).coerceAtMost(0.4f)
-                        drawRect(
-                            brush =
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    fade to Color.Black,
-                                    1f - fade to Color.Black,
-                                    1f to Color.Transparent,
-                                ),
-                            blendMode = BlendMode.DstIn,
-                        )
+                        drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
                     },
         ) {
             itemsIndexed(lyrics, key = { index, entry -> "$index:${entry.time}" }) { index, entry ->

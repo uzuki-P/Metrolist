@@ -84,6 +84,11 @@ object DesktopImageLoader {
     }
 
     @Synchronized
+    fun clearMemoryCache() {
+        imageLoader?.memoryCache?.clear()
+    }
+
+    @Synchronized
     fun clearCache() {
         imageLoader?.memoryCache?.clear()
         imageLoader?.diskCache?.clear()
