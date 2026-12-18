@@ -129,10 +129,12 @@ object ComposeTrayManager {
                 tao.focus()
                 return@runOnDesktopUiThread
             }
-            windowState?.isMinimized = false
-            isWindowVisible.value = true
-            // If the main window was disposed while hidden to tray, setting isWindowVisible = true remounts it.
+            // Disposal can precede tray cleanup; a disposed Compose window cannot be shown again.
             val window = mainWindow?.takeIf { it.isDisplayable } ?: return@runOnDesktopUiThread
+            windowState?.let { state ->
+                state.isMinimized = false
+                isWindowVisible.value = true
+            }
             if (window is Frame && (window.extendedState and Frame.ICONIFIED) != 0) {
                 window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
             }

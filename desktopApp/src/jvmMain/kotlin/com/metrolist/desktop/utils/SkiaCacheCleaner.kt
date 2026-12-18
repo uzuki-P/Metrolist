@@ -14,24 +14,6 @@ object SkiaCacheCleaner {
         AppLogger.info("SkiaCacheCleaner", "lyrics closed, will purge after $pendingPurgeCount song changes")
     }
 
-    fun purgeNow(
-        reason: String,
-        scheduleTrim: Boolean = true,
-    ) {
-        val beforeFont = Graphics.fontCacheUsed
-        val beforeResource = Graphics.resourceCacheTotalUsed
-        Graphics.purgeAllCaches()
-        if (scheduleTrim) NativeMemoryTrimmer.schedule()
-        val afterFont = Graphics.fontCacheUsed
-        val afterResource = Graphics.resourceCacheTotalUsed
-        AppLogger.info(
-            "SkiaCacheCleaner",
-            "purged caches ($reason) " +
-                "(font: ${beforeFont / 1024}K->${afterFont / 1024}K, " +
-                "resource: ${beforeResource / 1024}K->${afterResource / 1024}K)",
-        )
-    }
-
     fun initialize() {
         Graphics.resourceCacheTotalLimit = minOf(Graphics.resourceCacheTotalLimit, 16 * 1024 * 1024)
         AppState.scope.launch {
@@ -39,7 +21,18 @@ object SkiaCacheCleaner {
                 if (pendingPurgeCount > 0) {
                     pendingPurgeCount--
                     if (pendingPurgeCount == 0) {
-                        purgeNow("lyrics closed")
+                        val beforeFont = Graphics.fontCacheUsed
+                        val beforeResource = Graphics.resourceCacheTotalUsed
+                        Graphics.purgeAllCaches()
+                        NativeMemoryTrimmer.schedule()
+                        val afterFont = Graphics.fontCacheUsed
+                        val afterResource = Graphics.resourceCacheTotalUsed
+                        AppLogger.info(
+                            "SkiaCacheCleaner",
+                            "purged caches " +
+                                "(font: ${beforeFont / 1024}K->${afterFont / 1024}K, " +
+                                "resource: ${beforeResource / 1024}K->${afterResource / 1024}K)",
+                        )
                     }
                 }
             }
