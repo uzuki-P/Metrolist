@@ -290,6 +290,7 @@ import sun.misc.Signal
 import sun.misc.SignalHandler
 import java.awt.Desktop
 import java.awt.Frame
+import java.awt.SplashScreen
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.desktop.AppReopenedListener
@@ -926,6 +927,13 @@ private fun installGracefulShutdownSignals() {
 
 @Volatile private var recoveryReportId: String? = null
 
+private fun closeNativeSplash() {
+    val _ =
+        runCatching {
+            SplashScreen.getSplashScreen()?.takeIf { it.isVisible }?.close()
+        }
+}
+
 fun main() {
     main(emptyArray())
 }
@@ -977,6 +985,7 @@ fun main(args: Array<String>) {
         if (recoveryIndex >= 0 || pendingReport != null) {
             val reportId = pendingReport ?: args.getOrElse(recoveryIndex + 1) { "" }
             if (!OsUtil.isLinux || !WaylandScale.configureNativeWaylandBackend()) {
+                closeNativeSplash()
                 DesktopCrashRecovery.show(reportId)
                 return
             }
@@ -1113,7 +1122,10 @@ private fun runDesktopApp(args: Array<String>) {
     if (PortableMode.directory != null) {
         System.setProperty("org.bytedeco.javacpp.cachedir", File(XdgUtils.getXdgCacheHome(), "javacpp").path)
     }
-    if (!DesktopSingleInstance.acquire(args)) return
+    if (!DesktopSingleInstance.acquire(args)) {
+        closeNativeSplash()
+        return
+    }
     installGracefulShutdownSignals()
     DesktopBackupRestoreManager
         .applyPendingRestore(Settings.shared)
@@ -1655,6 +1667,7 @@ private fun runDesktopApp(args: Array<String>) {
                         }
                     }
                     startup.windowShown.complete(Unit)
+                    closeNativeSplash()
                     startup.firstFrame.await()
                     val renderApi = frame.findRenderApi()
                     softwareRendering = renderApi == GraphicsApi.SOFTWARE_FAST || renderApi == GraphicsApi.SOFTWARE_COMPAT
@@ -1667,6 +1680,7 @@ private fun runDesktopApp(args: Array<String>) {
                     )
                 } else {
                     startup.windowShown.complete(Unit)
+                    closeNativeSplash()
                     startup.firstFrame.await()
                     softwareRendering = false
                     AppLogger.info("Main", "Native Wayland backend active (Tao EGL)")

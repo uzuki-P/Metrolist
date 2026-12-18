@@ -437,6 +437,7 @@ val syncExternalResources =
 
         if (platform == "win") {
             from(project.file("src/desktopMain/resources/logo.png")) { into("windows") }
+            from(project.file("src/desktopMain/resources/splash.png")) { into("windows") }
         }
         from(sidecarChecksumResourcesDir)
     }
@@ -947,7 +948,9 @@ afterEvaluate {
             )
             // Dynamic CDS recording (-XX:+AutoCreateSharedArchive) severely slows first-launch
             // ClassLoader.defineClass1 on Windows (~10x slower startup and 1-2s first-click UI stalls).
-            if (platform != "win") {
+            if (platform == "win") {
+                launcherJvmArgs.add("-splash:\$APPDIR\\resources\\splash.png")
+            } else {
                 launcherJvmArgs.addAll(
                     "-Dmetrolist.cds.cache=$cdsCache",
                     "-XX:+AutoCreateSharedArchive",
