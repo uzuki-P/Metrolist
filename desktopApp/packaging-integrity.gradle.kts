@@ -241,7 +241,9 @@ private class VerifyReleaseDistributableAction(
             buildList {
                 add("-Xshare:auto")
                 add("-XX:+VerifySharedSpaces")
-                if (!windowsBaseArchive.isFile) {
+                if (windowsBaseArchive.isFile) {
+                    add("-splash:\$APPDIR/resources/splash.png")
+                } else {
                     add("-XX:+AutoCreateSharedArchive")
                     add("-XX:SharedArchiveFile=")
                     add("-Dmetrolist.cds.cache=")

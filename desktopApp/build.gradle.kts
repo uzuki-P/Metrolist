@@ -949,7 +949,7 @@ afterEvaluate {
             // Dynamic CDS recording (-XX:+AutoCreateSharedArchive) severely slows first-launch
             // ClassLoader.defineClass1 on Windows (~10x slower startup and 1-2s first-click UI stalls).
             if (platform == "win") {
-                launcherJvmArgs.add("-splash:\$APPDIR\\resources\\splash.png")
+                launcherJvmArgs.add("-splash:\$APPDIR/resources/splash.png")
             } else {
                 launcherJvmArgs.addAll(
                     "-Dmetrolist.cds.cache=$cdsCache",
