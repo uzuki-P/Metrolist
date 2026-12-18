@@ -56,14 +56,11 @@ import javax.swing.text.JTextComponent
 import java.awt.event.KeyEvent as AwtKeyEvent
 
 internal fun triggerSearchShortcut() {
-    if (Settings.shared.floatingSearch) {
+    val toggleInlineSearch = UiState.toggleInlineSearch
+    if (Settings.shared.floatingSearch || PlayerState.isExpanded || toggleInlineSearch == null) {
         UiState.showFloatingSearch = !UiState.showFloatingSearch
     } else {
-        if (UiState.isInlineSearchAvailable && !PlayerState.isExpanded) {
-            UiState.focusInlineSearchTrigger++
-        } else {
-            UiState.showFloatingSearch = !UiState.showFloatingSearch
-        }
+        toggleInlineSearch()
     }
 }
 
@@ -614,7 +611,7 @@ internal fun handleShortcut(
         }
 
         keyCodeMatches(keyCode, Key.Slash, AwtKeyEvent.VK_SLASH) -> {
-            triggerSearchShortcut()
+            EventQueue.invokeLater { triggerSearchShortcut() }
             true
         }
 

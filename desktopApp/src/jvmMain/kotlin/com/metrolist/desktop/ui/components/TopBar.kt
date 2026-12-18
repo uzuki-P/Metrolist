@@ -8,10 +8,12 @@
 package com.metrolist.desktop.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,7 +45,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -109,6 +110,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -120,6 +122,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.desktop.deviceconnect.DesktopDeviceConnect
@@ -956,20 +959,15 @@ fun M3ExpressiveSearchBar(
         requestBackgroundFocus()
     }
 
-    DisposableEffect(Unit) {
-        UiState.isInlineSearchAvailable = true
-        onDispose { UiState.isInlineSearchAvailable = false }
-    }
-
-    LaunchedEffect(UiState.focusInlineSearchTrigger) {
-        if (UiState.focusInlineSearchTrigger > 0) {
+    DisposableEffect(focusRequester, requestBackgroundFocus) {
+        UiState.toggleInlineSearch = {
             if (isSearchFocused) {
-                isSearchFocused = false
                 requestBackgroundFocus()
             } else {
                 focusRequester.requestFocus()
             }
         }
+        onDispose { UiState.toggleInlineSearch = null }
     }
 
     LaunchedEffect(selectedIndex) {
@@ -998,8 +996,16 @@ fun M3ExpressiveSearchBar(
 
     val animatedWidth by animateDpAsState(
         targetValue = if (isSearchFocused) searchWidth + 36.dp else searchWidth,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 350f),
+        animationSpec = tween(durationMillis = 240, easing = EaseOutCubic),
     )
+    val animatedWidthModifier =
+        Modifier.layout { measurable, constraints ->
+            val width = constraints.constrainWidth(animatedWidth.roundToPx())
+            val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+            layout(width, placeable.height) {
+                placeable.place(0, 0)
+            }
+        }
 
     val shortcutBadgeText = if (OsUtil.isMac) "⌘K" else "Ctrl+K"
 
@@ -1009,8 +1015,7 @@ fun M3ExpressiveSearchBar(
     Box(
         modifier =
             modifier
-                .widthIn(max = animatedWidth)
-                .fillMaxWidth()
+                .then(animatedWidthModifier)
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = {
@@ -1188,7 +1193,7 @@ fun M3ExpressiveSearchBar(
             properties =
                 androidx.compose.ui.window
                     .PopupProperties(focusable = false),
-            modifier = Modifier.width(animatedWidth).background(colorScheme.surfaceContainerHigh),
+            modifier = animatedWidthModifier.background(colorScheme.surfaceContainerHigh),
         ) {
             Box(
                 modifier =
