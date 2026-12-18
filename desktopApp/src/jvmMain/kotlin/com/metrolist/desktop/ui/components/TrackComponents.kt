@@ -357,7 +357,7 @@ fun YTListItem(
                         modifier =
                             Modifier
                                 .matchParentSize()
-                                .alpha(iconAlpha)
+                                .graphicsLayer { alpha = iconAlpha }
                                 .clip(shape)
                                 .background(Color.Black.copy(alpha = 0.6f)),
                         contentAlignment = Alignment.Center,
@@ -464,7 +464,7 @@ fun YTListItem(
 
             IconButton(
                 onClick = contextMenu::open,
-                modifier = Modifier.alpha(iconAlpha).size(48.dp).navigationPopupSource(),
+                modifier = Modifier.graphicsLayer { alpha = iconAlpha }.size(48.dp).navigationPopupSource(),
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(

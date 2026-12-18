@@ -14,6 +14,7 @@
 package com.metrolist.desktop.ui.layouts
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -71,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.metrolist.desktop.state.app.DesktopNavigation
@@ -121,6 +123,7 @@ import com.metrolist.shared.ui.navigation.currentAdaptiveLayout
 import com.metrolist.shared.ui.navigation.isNavigationBar
 import com.metrolist.shared.ui.navigation.navigationId
 import com.metrolist.shared.ui.navigation.screenForNavigationId
+import com.metrolist.shared.utils.OsUtil
 import org.jetbrains.compose.resources.stringResource
 import java.awt.Cursor
 import kotlin.reflect.KMutableProperty0
@@ -225,6 +228,7 @@ private fun DesktopNavigationScaffold(
         layout = adaptiveLayout,
         items = allItems,
         selectedKey = selectedNavId,
+        railMotionScheme = if (OsUtil.isWindows) MaterialTheme.motionScheme else null,
         onSelect = { id ->
             val destination = screenForNavigationId(id) ?: return@AdaptiveNavigationScaffold
             val reselectLibrary =
@@ -597,26 +601,30 @@ private fun ColumnScope.MainLayoutContent(
                 )
 
                 if (!playerDrawersOverlayContent) {
+                    val paneEnter =
+                        expandHorizontally(
+                            expandFrom = Alignment.End,
+                            animationSpec =
+                                if (OsUtil.isWindows) {
+                                    MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+                                } else {
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                                },
+                        ) + fadeIn(animationSpec = tween(200))
+                    val paneExit =
+                        shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec =
+                                if (OsUtil.isWindows) {
+                                    tween(180, easing = EaseOutCubic)
+                                } else {
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                                },
+                        ) + fadeOut(animationSpec = tween(150))
                     AnimatedVisibility(
                         visible = isQueueOpen,
-                        enter =
-                            expandHorizontally(
-                                expandFrom = Alignment.End,
-                                animationSpec =
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                            ) + fadeIn(animationSpec = tween(200)),
-                        exit =
-                            shrinkHorizontally(
-                                shrinkTowards = Alignment.End,
-                                animationSpec =
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    ),
-                            ) + fadeOut(animationSpec = tween(150)),
+                        enter = paneEnter,
+                        exit = paneExit,
                     ) {
                         Row(modifier = Modifier.fillMaxHeight()) {
                             PaneResizeHandle(
@@ -633,24 +641,8 @@ private fun ColumnScope.MainLayoutContent(
 
                     AnimatedVisibility(
                         visible = isLyricsOpen,
-                        enter =
-                            expandHorizontally(
-                                expandFrom = Alignment.End,
-                                animationSpec =
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                            ) + fadeIn(animationSpec = tween(200)),
-                        exit =
-                            shrinkHorizontally(
-                                shrinkTowards = Alignment.End,
-                                animationSpec =
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    ),
-                            ) + fadeOut(animationSpec = tween(150)),
+                        enter = paneEnter,
+                        exit = paneExit,
                     ) {
                         Row(modifier = Modifier.fillMaxHeight()) {
                             PaneResizeHandle(

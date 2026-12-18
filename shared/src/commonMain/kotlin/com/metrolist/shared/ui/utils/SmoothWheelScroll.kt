@@ -30,6 +30,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** Distance in pixels of one wheel notch for [event], or null to leave the event to Foundation. */
 fun interface WheelStep {
@@ -51,7 +53,7 @@ private const val EASE_X1 = 0.42f
 private const val EASE_X2 = 0.58f
 private const val FRAMES_PER_SECOND = 60f
 private const val MIN_DURATION_FRAMES = 6f
-private const val MAX_DURATION_FRAMES = 12f
+private const val MAX_DURATION_FRAMES = 10f
 private const val SHORT_DISTANCE_DP = 120f
 private const val LONG_DISTANCE_DP = 480f
 private const val VELOCITY_DURATION_FACTOR = 2.5f
@@ -179,7 +181,7 @@ private class WheelScrollAnimator(
     private var initial = 0f
     private var target = 0f
     private var applied = 0f
-    private var easing = CubicBezierEasing(EASE_X1, 0f, EASE_X2, 1f)
+    private var easing = CubicBezierEasing(EASE_X1, EASE_X1, EASE_X2, 1f)
 
     fun scrollBy(delta: Float) {
         if (running) {
@@ -190,13 +192,14 @@ private class WheelScrollAnimator(
         initial = 0f
         applied = 0f
         target = delta
-        easing = CubicBezierEasing(EASE_X1, 0f, EASE_X2, 1f)
+        easing = CubicBezierEasing(EASE_X1, EASE_X1, EASE_X2, 1f)
         segmentSeconds = segmentDuration(delta)
         segmentStartNanos = -1L
         val launched = ++generation
+        val inputTime = TimeSource.Monotonic.markNow()
         scope.launch {
             try {
-                run()
+                run(inputTime)
             } finally {
                 // A newer animation may have replaced this one; leave its flag alone.
                 if (generation == launched) running = false
@@ -204,12 +207,12 @@ private class WheelScrollAnimator(
         }
     }
 
-    private suspend fun run() {
+    private suspend fun run(inputTime: TimeMark) {
         state.scroll(MutatePriority.UserInput) {
             while (running) {
                 withFrameNanos { now ->
                     frameNanos = now
-                    if (segmentStartNanos < 0L) segmentStartNanos = now
+                    if (segmentStartNanos < 0L) segmentStartNanos = now - inputTime.elapsedNow().inWholeNanoseconds
                     val progress = progressAt(now)
                     val wanted = valueAt(progress) - applied
                     val preConsumed = dispatcher.dispatchPreScroll(wanted.toOffset(), NestedScrollSource.UserInput).toAxis()
@@ -266,7 +269,7 @@ private class WheelScrollAnimator(
         segmentSeconds = seconds
     }
 
-    // 200 ms for short distances, falling linearly to 100 ms at 480 dp and beyond.
+    // 167 ms for short distances, falling linearly to 100 ms at 480 dp and beyond.
     private fun segmentDuration(deltaPx: Float): Float {
         val distanceDp = abs(deltaPx) / density
         val frames =

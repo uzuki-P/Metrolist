@@ -48,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationItemIconPosition
 import androidx.compose.material3.ShortNavigationBar
@@ -83,11 +84,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import com.metrolist.shared.constants.WideNavigationRailCollapsedWidth
@@ -311,6 +314,7 @@ fun <T> AdaptiveNavigationScaffold(
     navigationFooter: (@Composable (isExpanded: Boolean) -> Unit)? = null,
     isSidebarExpanded: Boolean = true,
     isSidebarExpandable: Boolean = true,
+    railMotionScheme: MotionScheme? = null,
     onToggleSidebar: () -> Unit = {},
     isEditing: Boolean = false,
     onReorderFinished: ((List<T>) -> Unit)? = null,
@@ -389,6 +393,7 @@ fun <T> AdaptiveNavigationScaffold(
                     navigationFooter = navigationFooter,
                     isSidebarExpanded = isSidebarExpanded,
                     isSidebarExpandable = isSidebarExpandable,
+                    motionScheme = railMotionScheme,
                     onToggleSidebar = onToggleSidebar,
                     isEditing = isEditing,
                     onReorderFinished = onReorderFinished,
@@ -452,6 +457,7 @@ private fun <T> DesktopWideNavigationRail(
     navigationFooter: (@Composable (isExpanded: Boolean) -> Unit)?,
     isSidebarExpanded: Boolean,
     isSidebarExpandable: Boolean,
+    motionScheme: MotionScheme?,
     onToggleSidebar: () -> Unit,
     isEditing: Boolean,
     onReorderFinished: ((List<T>) -> Unit)?,
@@ -467,10 +473,8 @@ private fun <T> DesktopWideNavigationRail(
     val animatedWidth by animateDpAsState(
         targetValue = if (isSidebarExpanded) WideNavigationRailExpandedWidth else WideNavigationRailCollapsedWidth,
         animationSpec =
-            spring(
-                dampingRatio = 0.82f,
-                stiffness = 380f,
-            ),
+            motionScheme?.defaultSpatialSpec<Dp>()
+                ?: spring(dampingRatio = 0.82f, stiffness = 380f),
         label = "sidebarWidth",
     )
 
@@ -478,8 +482,11 @@ private fun <T> DesktopWideNavigationRail(
         Surface(
             modifier =
                 Modifier
-                    .width(animatedWidth)
-                    .fillMaxHeight(),
+                    .layout { measurable, constraints ->
+                        val width = constraints.constrainWidth(animatedWidth.roundToPx())
+                        val rail = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(width, rail.height) { rail.place(0, 0) }
+                    }.fillMaxHeight(),
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
@@ -587,10 +594,11 @@ private fun <T> DesktopWideNavigationRail(
                                                         scaleIn(
                                                             initialScale = 0.8f,
                                                             animationSpec =
-                                                                spring(
-                                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                                    stiffness = Spring.StiffnessMediumLow,
-                                                                ),
+                                                                motionScheme?.fastSpatialSpec<Float>()
+                                                                    ?: spring(
+                                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                                        stiffness = Spring.StiffnessMediumLow,
+                                                                    ),
                                                         )
                                                 ) togetherWith (
                                                     fadeOut(animationSpec = tween(120)) +

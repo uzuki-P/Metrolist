@@ -23,10 +23,11 @@ import com.metrolist.shared.ui.navigation.LocalNavVisibilityScope
 import com.metrolist.shared.ui.navigation.acceptsInput
 import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.navigation.rememberNavigationMotion
+import com.metrolist.shared.utils.OsUtil
 
 internal object DesktopPlayerMotion {
-    val artworkBounds = tween<Rect>(300, easing = FastOutSlowInEasing)
-    val fade = tween<Float>(200)
+    val artworkBounds = tween<Rect>(if (OsUtil.isWindows) 240 else 300, easing = FastOutSlowInEasing)
+    val fade = tween<Float>(if (OsUtil.isWindows) 160 else 200)
 }
 
 @Composable
