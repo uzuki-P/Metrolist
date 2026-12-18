@@ -1,5 +1,4 @@
-# Metrolist+: build the Windows x64 portable package on a GitHub-hosted runner.
-# Upstream's packaging produces a ZIP; unzip it anywhere and run Metrolist.exe.
+# Metrolist+: build the Windows x64 NSIS installer on a GitHub-hosted runner.
 # ci-fetch.timer (dotconfig) downloads the artifact into _apk/.
 name: windows-exe
 
@@ -51,17 +50,38 @@ jobs:
           dotnet publish "metro-wv2-helper.csproj" --configuration Release --runtime win-x64 --self-contained true --output $output -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:PublishReadyToRun=true
           if ($LASTEXITCODE -ne 0) { throw "Windows login helper build failed with exit code $LASTEXITCODE" }
 
-      - name: Build and stage the portable package
+      - name: Build Windows release package
         shell: bash
         run: |
           set -euo pipefail
           ./gradlew :desktopApp:assembleWindowsRelease -Pmetrolist.desktop.arch=x86_64 --no-daemon --no-configuration-cache
+
+      - name: Build and stage NSIS installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (Select-String -Path gradle.properties -Pattern '^appVersion=(.+)$').Matches[0].Groups[1].Value.Trim()
+          $stageDir = Join-Path $PWD "dist\win-stage"
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          Expand-Archive -Path "dist\Metrolist-Desktop-Windows.zip" -DestinationPath $stageDir
+          $iconPath = Join-Path $PWD "desktopApp\src\desktopMain\resources\logo.ico"
+          $outExe = Join-Path $PWD "dist\Metrolist-Plus-Setup.exe"
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) { $makensis = "C:\Program Files (x86)\NSIS\makensis.exe" }
+          if (-not (Test-Path $makensis)) { throw "makensis.exe not found" }
+          & $makensis -V2 "-DVERSION=$version" "-DSTAGE_DIR=$stageDir" "-DICON_PATH=$iconPath" "-DOUT_FILE=$outExe" "scripts\windows-installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installer build failed with exit code $LASTEXITCODE" }
+
+      - name: Stage installer artifact
+        shell: bash
+        run: |
+          set -euo pipefail
           version=$(sed -n 's/^appVersion=//p' gradle.properties | tr -d '\r')
-          bash scripts/stage-artifact dist/Metrolist-Desktop-Windows.zip metrolist-plus-windows "$version" _apk
+          bash scripts/stage-artifact dist/Metrolist-Plus-Setup.exe metrolist-plus-setup "$version" _apk
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: metrolist-plus-windows
-          path: _apk/*.zip
+          path: _apk/*.exe
           if-no-files-found: error
           retention-days: 7
