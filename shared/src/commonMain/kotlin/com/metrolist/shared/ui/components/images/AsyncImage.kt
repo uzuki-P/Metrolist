@@ -25,9 +25,11 @@ import coil3.compose.rememberConstraintsSizeResolver
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Scale
+import com.metrolist.shared.ui.player.LocalPlayerArtworkHandoff
 import com.metrolist.shared.ui.player.ShareMiniPlayerArtwork
 import com.metrolist.shared.utils.isDesktop
 import com.metrolist.shared.utils.rememberCachedArtworkPreview
+import coil3.compose.AsyncImage as CoilAsyncImage
 
 @Composable
 fun AsyncImage(
@@ -43,6 +45,22 @@ fun AsyncImage(
     showPlaceholderBackground: Boolean = true,
     onImageLoaded: ((Boolean) -> Unit)? = null,
 ) {
+    // A static background and Coil's draw node avoid per-thumbnail loading animations and
+    // painter state collection as desktop shelves scroll into view.
+    if (isDesktop && previewUrl == null && onImageLoaded == null &&
+        saturation == 1f && LocalPlayerArtworkHandoff.current == null
+    ) {
+        val clipped = if (shape != null) modifier.clip(shape) else modifier
+        CoilAsyncImage(
+            model = url,
+            error = error,
+            contentDescription = contentDescription,
+            modifier = if (showPlaceholderBackground) clipped.background(MaterialTheme.colorScheme.surfaceContainerHigh) else clipped,
+            contentScale = contentScale,
+            alignment = alignment,
+        )
+        return
+    }
     val context = LocalPlatformContext.current
     val sizeResolver = rememberConstraintsSizeResolver()
     val preview = rememberCachedArtworkPreview(url, previewUrl)
