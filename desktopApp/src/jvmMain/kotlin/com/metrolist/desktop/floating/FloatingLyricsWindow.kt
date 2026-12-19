@@ -48,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.desktop.state.app.UiState
 import com.metrolist.desktop.state.playback.ListenTogetherState
@@ -78,8 +79,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import java.awt.Dimension
+import java.awt.Rectangle
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import kotlin.math.ceil
 import java.awt.Color as AwtColor
 import java.awt.Window as AwtWindow
 
@@ -191,6 +194,10 @@ private fun FloatingLyricsWindowContent(
         support.setClickThrough(window, clickThrough)
     }
 
+    // Automatic resizes must not replace the user's saved size or position.
+    var manualBounds by remember(window) { mutableStateOf(window.bounds) }
+    var appliedBounds by remember(window) { mutableStateOf(window.bounds) }
+
     // The WM's interactive move/resize consumes the pointer release, so Compose's drag-end never
     // fires for native gestures. Persist geometry from AWT events instead, debounced, and only
     // once mapping has settled so the placement loop above is not recorded as a custom spot.
@@ -203,16 +210,20 @@ private fun FloatingLyricsWindowContent(
                 override fun componentResized(e: ComponentEvent) = persist()
 
                 private fun persist() {
-                    if (!mappingSettled) return
+                    val actual = window.bounds
+                    if (!mappingSettled || actual == appliedBounds) return
+                    val auto = settings.floatingLyricsAutoHeight
+                    manualBounds = if (auto) Rectangle(actual.x, actual.y, actual.width, manualBounds.height) else actual
+                    appliedBounds = actual
                     persistJob?.cancel()
                     persistJob =
                         scope.launch {
                             delay(PERSIST_DEBOUNCE_MS)
                             if (!window.isShowing) return@launch
-                            settings.floatingLyricsX = window.x
-                            settings.floatingLyricsY = window.y
-                            settings.floatingLyricsWidth = window.width
-                            settings.floatingLyricsHeight = window.height
+                            settings.floatingLyricsX = manualBounds.x
+                            settings.floatingLyricsY = manualBounds.y
+                            settings.floatingLyricsWidth = manualBounds.width
+                            settings.floatingLyricsHeight = manualBounds.height
                         }
                 }
             }
@@ -229,7 +240,7 @@ private fun FloatingLyricsWindowContent(
             listOf(settings.floatingLyricsX, settings.floatingLyricsY, settings.floatingLyricsWidth, settings.floatingLyricsHeight)
         }.collect { saved ->
             if (saved.all { it == FLOATING_LYRICS_UNSET }) {
-                window.bounds = resolveFloatingLyricsBounds(-1, -1, -1, -1, floatingLyricsScreens())
+                manualBounds = resolveFloatingLyricsBounds(-1, -1, -1, -1, floatingLyricsScreens())
             }
         }
     }
@@ -239,6 +250,19 @@ private fun FloatingLyricsWindowContent(
     val interactive = (hovered || pressed) && !clickThrough
     val pinned = settings.floatingLyricsAlwaysShowControls && !clickThrough
     val lyrics = LyricsState.currentLyricsEntries
+    val autoHeight = settings.floatingLyricsAutoHeight
+    var preferredHeight by remember(autoHeight) { mutableStateOf<Dp?>(null) }
+    val header = if (pinned) HEADER_INSET else 0.dp
+    LaunchedEffect(mappingSettled, manualBounds, preferredHeight, header) {
+        if (!mappingSettled) return@LaunchedEffect
+        val target =
+            preferredHeight?.let {
+                val height = ceil((it + FOOTER_HEIGHT + header).value).toInt()
+                fitFloatingLyricsHeight(manualBounds, height, floatingLyricsScreens())
+            } ?: manualBounds
+        appliedBounds = target
+        if (window.bounds != target) window.bounds = target
+    }
     val dragHandle = Modifier.windowDragHandle(window, support)
     MetrolistTheme(seedColor = UiState.seedColor) {
         val headerVisible = pinned || interactive
@@ -276,12 +300,13 @@ private fun FloatingLyricsWindowContent(
                     currentPositionFlow = PlayerState.playbackPosition,
                     positionReader = PlayerState::currentMediaPositionMs,
                     onSeek = null,
+                    onPreferredHeight = if (autoHeight) ({ preferredHeight = it }) else null,
                     contentPadding = PaddingValues(top = headerInset, bottom = FOOTER_HEIGHT),
                     // With nothing to scroll, the whole window moves it.
                     modifier = Modifier.fillMaxSize().then(if (lyrics.isEmpty()) dragHandle else Modifier),
                 )
                 FloatingPlaybackFooter(interactive, Modifier.align(Alignment.BottomCenter))
-                if (!clickThrough) WindowResizeZones(window, support)
+                if (!clickThrough) WindowResizeZones(window, support, autoHeight)
             },
             bar = {
                 FloatingTrackHeader(

@@ -79,7 +79,14 @@ private fun pointerOnScreen(): Point? = MouseInfo.getPointerInfo()?.location
 internal fun BoxScope.WindowResizeZones(
     window: Window,
     support: OverlayWindowSupport,
+    autoHeight: Boolean,
 ) {
+    if (autoHeight) {
+        val side = Modifier.width(EDGE_THICKNESS).fillMaxHeight()
+        ResizeHandle(window, support, ResizeEdge.LEFT, side.align(Alignment.CenterStart))
+        ResizeHandle(window, support, ResizeEdge.RIGHT, side.align(Alignment.CenterEnd))
+        return
+    }
     val corner = Modifier.size(CORNER_SIZE)
     ResizeHandle(window, support, ResizeEdge.TOP_LEFT, corner.align(Alignment.TopStart))
     ResizeHandle(window, support, ResizeEdge.TOP_RIGHT, corner.align(Alignment.TopEnd))

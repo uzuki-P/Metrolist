@@ -86,6 +86,7 @@ fun FloatingLyricsContent(
     onSeek: ((Long, PlaybackSeekSource) -> Unit)?,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    onPreferredHeight: ((Dp) -> Unit)? = null,
 ) {
     val settings = Settings.shared
     val noLyrics = stringResource(Res.string.floating_lyrics_no_lyrics)
@@ -117,6 +118,7 @@ fun FloatingLyricsContent(
                 currentPositionFlow = currentPositionFlow,
                 positionReader = positionReader,
                 onSeek = onSeek,
+                onPreferredHeight = onPreferredHeight,
                 style =
                     FloatingLyricsStyle(
                         mainSp = settings.floatingLyricsTextSize.coerceIn(FLOATING_LYRICS_TEXT_SP_RANGE).toFloat(),

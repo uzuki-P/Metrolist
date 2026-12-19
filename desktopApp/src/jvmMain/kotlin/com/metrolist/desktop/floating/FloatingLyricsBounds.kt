@@ -63,6 +63,22 @@ internal fun resolveFloatingLyricsBounds(
     )
 }
 
+/** Grow down from the saved position, moving up only when the lyrics would run off screen. */
+internal fun fitFloatingLyricsHeight(
+    bounds: Rectangle,
+    requestedHeight: Int,
+    screens: List<Rectangle>,
+): Rectangle {
+    val screen =
+        screens.maxByOrNull {
+            val overlap = it.intersection(bounds)
+            if (overlap.isEmpty) 0 else overlap.width * overlap.height
+        } ?: return bounds
+    val height = requestedHeight.coerceAtMost(screen.height / 2).coerceAtLeast(FLOATING_LYRICS_MIN_HEIGHT)
+    val y = (bounds.y.coerceAtMost(screen.y + screen.height - height)).coerceAtLeast(screen.y)
+    return Rectangle(bounds.x, y, bounds.width, height)
+}
+
 private fun fitWidth(
     width: Int,
     screenWidth: Int,

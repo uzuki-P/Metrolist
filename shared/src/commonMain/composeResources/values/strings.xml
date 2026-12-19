@@ -3526,6 +3526,8 @@
     <string name="floating_lyrics_click_through_description_desktop">Clicks pass through the window. Turn it off from the tray menu.</string>
     <string name="floating_lyrics_window">Window</string>
     <string name="floating_lyrics_settings">Floating lyrics settings</string>
+    <string name="floating_lyrics_auto_height">Adjust height automatically</string>
+    <string name="floating_lyrics_auto_height_description">Fit the current lyric and the next two lines, up to half the screen height.</string>
     <string name="floating_lyrics_always_show_controls">Always show controls</string>
     <string name="floating_lyrics_always_show_controls_description">Keep the artwork and window controls visible. Playback controls stay at the bottom and activate on hover unless click-through is on.</string>
     <string name="floating_lyrics_bar_at_top">Controls at the top</string>

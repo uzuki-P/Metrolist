@@ -61,6 +61,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.api.lyrics.LyricsUtils
@@ -116,6 +117,7 @@ internal fun FloatingLyricsViewport(
     positionReader: (() -> Long)?,
     onSeek: ((Long, PlaybackSeekSource) -> Unit)?,
     style: FloatingLyricsStyle,
+    onPreferredHeight: ((Dp) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val offsetMs = LyricsUtils.combinedLyricsOffsetMs(timingOffsetMs, Settings.shared.globalLyricsOffsetMs)
@@ -159,14 +161,52 @@ internal fun FloatingLyricsViewport(
     val romanizeAsMain = Settings.shared.lyricsRomanizeAsMain
     val showOriginal = Settings.shared.lyricsShowOriginalLyrics
     val showTranslations = Settings.shared.lyricsShowTranslations
+    val lineView =
+        remember(romanization, romanizeAsMain, showOriginal, showTranslations) {
+            { entry: LyricsEntry -> LineView.of(entry, romanization, romanizeAsMain, showOriginal, showTranslations) }
+        }
     val measurer = rememberTextMeasurer()
     val fontFamily = MaterialTheme.typography.bodyLarge.fontFamily
     val density = LocalDensity.current
 
     BoxWithConstraints(modifier) {
+        val fadePx = with(density) { (style.mainSp * 1.5f).sp.toPx() }
+        val sidePadding = 16.dp
+        if (onPreferredHeight != null && lyrics.isNotEmpty()) {
+            val width = (constraints.maxWidth - 2 * with(density) { sidePadding.roundToPx() }).coerceAtLeast(1)
+            val first = active.coerceAtLeast(0)
+            val report by rememberUpdatedState(onPreferredHeight)
+            LaunchedEffect(lyrics, first, lineView, style, width, measurer, fontFamily) {
+                with(density) {
+                    val textWidth = Constraints.fixedWidth(width)
+
+                    fun height(
+                        text: String,
+                        size: Float,
+                        weight: FontWeight,
+                    ) = measurer.measure(text, lyricTextStyle(size, fontFamily, weight), constraints = textWidth).size.height
+
+                    val gap = (style.mainSp * SUB_LINE_GAP_RATIO).dp.roundToPx()
+                    var pixels = 0
+                    for (index in first until minOf(first + 3, lyrics.size)) {
+                        if (index != first) pixels += style.lineSpacingDp.dp.roundToPx()
+                        val view = lineView(lyrics[index])
+                        if (view.main.isBlank()) {
+                            pixels += (style.mainSp * BLANK_LINE_RATIO).dp.roundToPx()
+                            continue
+                        }
+                        pixels += height(view.main, style.mainSp, FontWeight.Bold)
+                        view.romanization?.let { pixels += gap + height(it, style.romanizationSp, FontWeight.SemiBold) }
+                        view.translation?.let { pixels += gap + height(it, style.translationSp, FontWeight.Medium) }
+                    }
+                    // Keep the last line above the fade and reserve the fraction above the active line.
+                    val available = if (isSynced) 1f - style.activeLinePosition else 1f
+                    report(((pixels + fadePx) / available).toDp())
+                }
+            }
+        }
         val topPadding = if (isSynced) maxHeight * style.activeLinePosition else 0.dp
         val bottomPadding = if (isSynced) maxHeight - topPadding else 0.dp
-        val fadePx = with(density) { (style.mainSp * 1.5f).sp.toPx() }
         val maxHeightPx = with(density) { maxHeight.toPx() }
         val fadeBrush =
             remember(fadePx, maxHeightPx) {
@@ -180,7 +220,7 @@ internal fun FloatingLyricsViewport(
             }
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
+            contentPadding = PaddingValues(start = sidePadding, end = sidePadding, top = topPadding, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(style.lineSpacingDp.dp),
             modifier =
                 Modifier
@@ -192,14 +232,7 @@ internal fun FloatingLyricsViewport(
                     },
         ) {
             itemsIndexed(lyrics, key = { index, entry -> "$index:${entry.time}" }) { index, entry ->
-                val view =
-                    LineView.of(
-                        entry = entry,
-                        romanization = romanization,
-                        romanizeAsMain = romanizeAsMain,
-                        showOriginal = showOriginal,
-                        showTranslations = showTranslations,
-                    )
+                val view = lineView(entry)
                 val distance = if (active < 0) 0 else index - active
                 val seek = onSeek
                 FloatingLyricLine(
@@ -325,7 +358,13 @@ private fun OutlinedLyricText(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widthPx = constraints.maxWidth
-        val layout = remember(text, textStyle, widthPx) { measurer.measure(text, textStyle, constraints = Constraints.fixedWidth(widthPx)) }
+        val layout =
+            remember(
+                text,
+                textStyle,
+                widthPx,
+                measurer,
+            ) { measurer.measure(text, textStyle, constraints = Constraints.fixedWidth(widthPx)) }
         val wordBounds = remember(layout, ranges) { ranges?.map { layout.getPathForRange(it.start, it.end).getBounds() } }
         val stroke = remember(outlinePx) { Stroke(width = outlinePx, join = StrokeJoin.Round) }
         val cutout = remember { Path() }
