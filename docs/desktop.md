@@ -261,9 +261,9 @@ The hidden desktop Devtools page has a Render backend setting and a Restart app 
 
 The preference takes effect on restart, before AWT and Skiko initialize. An explicit `SKIKO_RENDER_API` or `-Dskiko.renderApi` takes priority. Skiko uses its own fallback when a selected renderer cannot initialize. With logging enabled, the first painted window logs the requested and actual APIs as `Skiko render API: requested=... actual=...`. Include that line when reporting backend comparisons.
 
-Skiko's GPU resource-cache budget defaults to 32 MiB per context (`skiko.gpu.resourceCacheLimit=32m`). JVM launchers set it through `desktopMemoryJvmArgs`; both Native Image entry points set the default before calling application or probe code, before `SkikoProperties` reads system properties. Native executables preserve an explicit runtime `-Dskiko.gpu.resourceCacheLimit=...` override. This is a cache budget, not a limit on total GPU memory or resources still in use.
+Skiko's GPU resource-cache budget (`skiko.gpu.resourceCacheLimit`) defaults to 64 MiB per context in JVM builds and 32 MiB in Native Image builds. JVM launchers set it through `desktopMemoryJvmArgs`; both Native Image entry points set their default before calling application or probe code, before `SkikoProperties` reads system properties. Native executables preserve an explicit runtime `-Dskiko.gpu.resourceCacheLimit=...` override. This is a cache budget, not a limit on total GPU memory or resources still in use.
 
-On native Wayland, Nucleus reads `skiko.gpu.resourceCacheLimit` for context creation and restores the same budget after purges, so Metrolist's existing 32 MiB setting also applies there. Without a valid setting, Nucleus uses its 256 MiB default. Registering a borrowed-context consumer disables idle purging while that consumer owns GPU resources.
+On native Wayland, Nucleus reads `skiko.gpu.resourceCacheLimit` for context creation and restores the same budget after purges, so Metrolist's existing setting also applies there. Without a valid setting, Nucleus uses its 256 MiB default. Registering a borrowed-context consumer disables idle purging while that consumer owns GPU resources.
 
 ## Logs and profiling
 
