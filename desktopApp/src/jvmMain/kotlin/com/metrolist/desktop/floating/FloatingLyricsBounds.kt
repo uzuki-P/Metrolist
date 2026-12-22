@@ -8,6 +8,7 @@ package com.metrolist.desktop.floating
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Toolkit
+import kotlin.math.roundToInt
 
 internal const val FLOATING_LYRICS_DEFAULT_WIDTH = 560
 internal const val FLOATING_LYRICS_MIN_WIDTH = 240
@@ -77,6 +78,22 @@ internal fun fitFloatingLyricsHeight(
     val height = requestedHeight.coerceAtMost(screen.height / 2).coerceAtLeast(FLOATING_LYRICS_MIN_HEIGHT)
     val y = (bounds.y.coerceAtMost(screen.y + screen.height - height)).coerceAtLeast(screen.y)
     return Rectangle(bounds.x, y, bounds.width, height)
+}
+
+/** A step between two sizes of the same window. Rounding both edges, not the height, keeps a still edge still. */
+internal fun interpolateFloatingLyricsBounds(
+    start: Rectangle,
+    target: Rectangle,
+    fraction: Float,
+): Rectangle {
+    fun between(
+        from: Int,
+        to: Int,
+    ) = (from + (to - from) * fraction).roundToInt()
+
+    val top = between(start.y, target.y)
+    val bottom = between(start.y + start.height, target.y + target.height)
+    return Rectangle(target.x, top, target.width, bottom - top)
 }
 
 private fun fitWidth(

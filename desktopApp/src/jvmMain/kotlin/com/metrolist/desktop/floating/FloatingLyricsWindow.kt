@@ -6,6 +6,7 @@
 package com.metrolist.desktop.floating
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -197,6 +198,7 @@ private fun FloatingLyricsWindowContent(
     // Automatic resizes must not replace the user's saved size or position.
     var manualBounds by remember(window) { mutableStateOf(window.bounds) }
     var appliedBounds by remember(window) { mutableStateOf(window.bounds) }
+    var animatedTops by remember(window) { mutableStateOf<IntRange?>(null) }
 
     // The WM's interactive move/resize consumes the pointer release, so Compose's drag-end never
     // fires for native gestures. Persist geometry from AWT events instead, debounced, and only
@@ -212,6 +214,12 @@ private fun FloatingLyricsWindowContent(
                 private fun persist() {
                     val actual = window.bounds
                     if (!mappingSettled || actual == appliedBounds) return
+                    // The window manager can report an earlier animation step late. Anything off the
+                    // animation's path is the user moving or resizing the window.
+                    val lateStep =
+                        animatedTops?.contains(actual.y) == true &&
+                            actual.x == appliedBounds.x && actual.width == appliedBounds.width
+                    if (lateStep) return
                     val auto = settings.floatingLyricsAutoHeight
                     manualBounds = if (auto) Rectangle(actual.x, actual.y, actual.width, manualBounds.height) else actual
                     appliedBounds = actual
@@ -260,8 +268,19 @@ private fun FloatingLyricsWindowContent(
                 val height = ceil((it + FOOTER_HEIGHT + header).value).toInt()
                 fitFloatingLyricsHeight(manualBounds, height, floatingLyricsScreens())
             } ?: manualBounds
-        appliedBounds = target
-        if (window.bounds != target) window.bounds = target
+        val start = window.bounds
+        val onlyHeightChanges = preferredHeight != null && start.x == target.x && start.width == target.width
+        if (start == target || !onlyHeightChanges) {
+            appliedBounds = target
+            if (start != target) window.bounds = target
+            return@LaunchedEffect
+        }
+        animatedTops = minOf(start.y, target.y)..maxOf(start.y, target.y)
+        try {
+            animateFloatingLyricsBounds(window, start, target) { appliedBounds = it }
+        } finally {
+            animatedTops = null
+        }
     }
     val dragHandle = Modifier.windowDragHandle(window, support)
     MetrolistTheme(seedColor = UiState.seedColor) {
@@ -317,6 +336,26 @@ private fun FloatingLyricsWindowContent(
             },
         )
     }
+}
+
+/** Steps the window from [start] to [target] once per frame, reporting each size before it is applied. */
+internal suspend fun animateFloatingLyricsBounds(
+    window: AwtWindow,
+    start: Rectangle,
+    target: Rectangle,
+    onStep: (Rectangle) -> Unit,
+) {
+    val startNanos = withFrameNanos { it }
+    var progress = 0f
+    while (progress < 1f) {
+        val elapsedMs = (withFrameNanos { it } - startNanos) / 1_000_000f
+        progress = (elapsedMs / HEIGHT_ANIMATION_MS).coerceIn(0f, 1f)
+        val step = interpolateFloatingLyricsBounds(start, target, FastOutSlowInEasing.transform(progress))
+        onStep(step)
+        if (window.bounds != step) window.bounds = step
+    }
+    delay(RESIZE_SETTLE_MS)
+    if (window.bounds != target) window.bounds = target
 }
 
 @Composable
@@ -466,3 +505,5 @@ private const val PAUSE_HIDE_DELAY_MS = 1_500L
 private const val PLACEMENT_FRAMES = 5
 private const val SHOW_POLL_MS = 50L
 private const val PERSIST_DEBOUNCE_MS = 500L
+private const val HEIGHT_ANIMATION_MS = 320f
+private const val RESIZE_SETTLE_MS = 100L
