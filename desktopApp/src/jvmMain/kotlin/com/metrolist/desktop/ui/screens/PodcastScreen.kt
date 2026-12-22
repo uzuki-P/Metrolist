@@ -25,7 +25,7 @@ fun PodcastScreen(colorScheme: ColorScheme) {
     val navigator = LocalNavigator.current
     val page = PodcastState.page
     val podcastMenu = rememberCursorContextMenuState()
-    val songs = page?.episodes?.map { it.toSongItem(page.podcast.title) }.orEmpty()
+    val songs = page?.episodes?.map { it.toSongItem() }.orEmpty()
 
     Box(Modifier.fillMaxSize().contextMenuAnchor(podcastMenu)) {
         PodcastContent(
@@ -47,9 +47,9 @@ fun PodcastScreen(colorScheme: ColorScheme) {
             },
             onToggleEpisodeSaved = PodcastState::toggleEpisodeSaved,
             onToggleEpisodePlayed = PodcastState::setEpisodePlayed,
-            onPlayNext = { PlayerState.playNext(it.toSongItem(page?.podcast?.title)) },
-            onAddToQueue = { PlayerState.addToQueue(it.toSongItem(page?.podcast?.title)) },
-            onDownload = { DownloadManager.download(it.toSongItem(page?.podcast?.title)) },
+            onPlayNext = { PlayerState.playNext(it.toSongItem()) },
+            onAddToQueue = { PlayerState.addToQueue(it.toSongItem()) },
+            onDownload = { DownloadManager.download(it.toSongItem()) },
             onShare = { AppState.copyToClipboard(ShareUrls.youtubeMusicSong(it.id)) },
             contentPadding = PaddingValues(bottom = 100.dp),
             currentEpisodeId = PlayerState.currentTrack?.id,

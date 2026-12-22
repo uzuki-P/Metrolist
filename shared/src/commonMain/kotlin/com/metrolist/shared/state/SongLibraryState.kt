@@ -6,6 +6,7 @@ import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.syncRemoteLibraryItems
 import com.metrolist.shared.db.withDatabaseTransaction
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.model.isLabeledPodcastEpisode
 import com.metrolist.shared.playlist.LibraryBookmarkMutations
 import com.metrolist.shared.playlist.LibraryBookmarkSnapshot
 import com.metrolist.shared.youtube.logging.YtLogger
@@ -29,7 +30,10 @@ object SongLibraryState {
 
     private val inFlight = MutableStateFlow<Set<String>>(emptySet())
 
-    fun canToggle(song: SongItem): Boolean = !song.isLocal && !song.isUploaded && song.podcastId == null
+    // YouTube sends no library tokens with episode-labeled tracks, so saving one would always fail.
+    fun canToggle(song: SongItem): Boolean =
+        !song.isLocal && !song.isUploaded &&
+            (!song.isLabeledPodcastEpisode || song.libraryAddToken != null || song.libraryRemoveToken != null)
 
     fun isInLibrary(song: SongItem): Boolean = LibraryBookmarkMutations.choice("song:${song.id}") ?: SongMetadataState.isInLibrary(song)
 

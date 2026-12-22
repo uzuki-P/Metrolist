@@ -94,7 +94,7 @@ fun PodcastScreen(
             try {
                 val songs = mutableListOf<SongItem>()
                 GlobalYouTubeRepository.instance.getPodcastPages(podcastId, initialPage = page).collect { delta ->
-                    songs += delta.episodes.map { it.toSongItem(delta.podcast.title) }
+                    songs += delta.episodes.map { it.toSongItem() }
                 }
                 action(songs)
             } catch (cancelled: CancellationException) {
@@ -145,7 +145,7 @@ fun PodcastScreen(
             },
             onPodcastMenuClick = { showPodcastMenu = true },
             onEpisodeClick = { episode ->
-                playerConnection?.playSong(episode.toSongItem(currentPage?.podcast?.title), "")
+                playerConnection?.playSong(episode.toSongItem(), "")
             },
             onToggleEpisodeSaved = { episode ->
                 scope.launch {
@@ -179,11 +179,11 @@ fun PodcastScreen(
                         }
                 }
             },
-            onPlayNext = { playerConnection?.addToQueue(it.toSongItem(currentPage?.podcast?.title), playNext = true) },
-            onAddToQueue = { playerConnection?.addToQueue(it.toSongItem(currentPage?.podcast?.title)) },
+            onPlayNext = { playerConnection?.addToQueue(it.toSongItem(), playNext = true) },
+            onAddToQueue = { playerConnection?.addToQueue(it.toSongItem()) },
             onDownload = { episode ->
                 requireDownloadPermission {
-                    scope.launch { downloadManager.download(episode.toSongItem(currentPage?.podcast?.title)) }
+                    scope.launch { downloadManager.download(episode.toSongItem()) }
                 }
             },
             onShare = { episode ->

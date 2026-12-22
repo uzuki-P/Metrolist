@@ -2,7 +2,6 @@ package com.metrolist.shared.api
 
 import com.metrolist.innertubex.models.response.PlayerResponse
 import com.metrolist.shared.model.EpisodeItem
-import com.metrolist.shared.model.toSongItem
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -109,7 +108,7 @@ class NewPodcastEpisodeParserTest {
                         """.trimIndent(),
                     ).jsonObject
 
-            val episode = YouTubeResponseParser.parseItem(item) as EpisodeItem
+            val episode = YouTubeItemParser.parseItem(item) as EpisodeItem
             assertEquals(3723L, episode.duration)
             assertEquals("1:02:03", episode.durationText)
         }
@@ -203,7 +202,7 @@ class NewPodcastEpisodeParserTest {
                     """.trimIndent(),
                 ).jsonObject
 
-        return YouTubeResponseParser.parseItem(item) as EpisodeItem
+        return YouTubeItemParser.parseItem(item) as EpisodeItem
     }
 
     @Test
@@ -221,7 +220,7 @@ class NewPodcastEpisodeParserTest {
                     }}
                     """.trimIndent(),
                 ).jsonObject
-        val episode = YouTubeResponseParser.parseItem(item) as EpisodeItem
+        val episode = YouTubeItemParser.parseItem(item) as EpisodeItem
         assertEquals("Hello world", episode.description)
         assertEquals("4.9K views", episode.viewCountText)
         assertEquals("4d ago", episode.publishDateText)
@@ -246,9 +245,8 @@ class NewPodcastEpisodeParserTest {
                         }}
                         """.trimIndent(),
                     ).jsonObject
-            val episode = YouTubeResponseParser.parseItem(item) as EpisodeItem
+            val episode = YouTubeItemParser.parseItem(item) as EpisodeItem
             assertEquals(expected, episode.playbackProgressPercent)
-            assertEquals(expected, episode.toSongItem().playbackProgressPercent)
             assertEquals(960L, episode.duration)
         }
     }
@@ -285,7 +283,7 @@ class NewPodcastEpisodeParserTest {
                     }}
                     """.trimIndent(),
                 ).jsonObject
-        val episode = YouTubeResponseParser.parseItem(item) as EpisodeItem
+        val episode = YouTubeItemParser.parseItem(item) as EpisodeItem
         assertEquals("mark-played", episode.markPlayedToken)
         assertEquals("mark-unplayed", episode.markUnplayedToken)
         assertEquals(true, episode.markedPlayed)
@@ -303,11 +301,10 @@ class NewPodcastEpisodeParserTest {
         }"""
         for (wrapper in listOf("musicMultiRowListItemRenderer", "musicTwoRowItemRenderer")) {
             val item = Json.parseToJsonElement("{\"$wrapper\":$renderer}").jsonObject
-            val episode = YouTubeResponseParser.parseItem(item) as EpisodeItem
-            val song = episode.toSongItem()
-            assertEquals("episode-id", song.id)
-            assertEquals(2_813_000L, song.playbackPositionMs)
-            assertEquals(39, song.playbackProgressPercent)
+            val episode = YouTubeItemParser.parseItem(item) as EpisodeItem
+            assertEquals("episode-id", episode.id)
+            assertEquals(2_813_000L, episode.playbackPositionMs)
+            assertEquals(39, episode.playbackProgressPercent)
         }
     }
 }

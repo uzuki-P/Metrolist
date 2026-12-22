@@ -52,7 +52,7 @@ internal fun rememberPodcastSearchActions(podcast: PodcastItem): PodcastSearchAc
                     try {
                         val episode = GlobalYouTubeRepository.instance.getLatestPodcastEpisode(podcast.id)
                         if (episode != null) {
-                            playback.play(episode.toSongItem(podcast.title))
+                            playback.play(episode.toSongItem())
                         } else {
                             snackbar.showSnackbar(getString(Res.string.unable_to_load_podcast))
                         }

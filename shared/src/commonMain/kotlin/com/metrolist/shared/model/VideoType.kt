@@ -32,7 +32,7 @@ fun parseMusicVideoType(raw: String?): MusicVideoType {
 
 fun isVideoType(raw: String?): Boolean =
     when (parseMusicVideoType(raw)) {
-        MusicVideoType.OMV, MusicVideoType.UGC, MusicVideoType.VIDEO, MusicVideoType.LIVE -> true
+        MusicVideoType.OMV, MusicVideoType.UGC, MusicVideoType.VIDEO, MusicVideoType.LIVE, MusicVideoType.PODCAST_EPISODE -> true
         else -> false
     }
 

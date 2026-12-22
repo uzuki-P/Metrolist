@@ -6,6 +6,7 @@ import com.metrolist.shared.api.YouTubeResponseParser.asObject
 import com.metrolist.shared.api.YouTubeResponseParser.findAllObjects
 import com.metrolist.shared.api.YouTubeResponseParser.primitiveText
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.model.episodeAsSong
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.youtube.logging.YtLogger
 import io.ktor.client.statement.HttpResponse
@@ -105,7 +106,7 @@ internal fun reconcileSongVotes(
             listOf("musicResponsiveListItemRenderer", "musicTwoRowItemRenderer", "musicMultiRowListItemRenderer")
                 .asSequence()
                 .flatMap { response.findAllObjects(it).asSequence() }
-                .mapNotNull { YouTubeItemParser.parseItem(it) as? SongItem }
+                .mapNotNull { YouTubeItemParser.parseItem(it)?.episodeAsSong() as? SongItem }
                 .filter { votes[it.id] == SongVote.DISLIKE }
                 .associateBy(SongItem::id)
         } else {

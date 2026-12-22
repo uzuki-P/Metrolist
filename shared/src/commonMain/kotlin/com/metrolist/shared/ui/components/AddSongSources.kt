@@ -87,7 +87,7 @@ fun AddSongSources(
                                 val eligible =
                                     ids
                                         .mapNotNull(byId::get)
-                                        .filter { !it.song.isEpisode && (isLocalPlaylist || !it.song.isLocal) }
+                                        .filter { isLocalPlaylist || !it.song.isLocal }
                                         .map { it.toSongItem() }
                                 found += BlockedContent.filterSongs(eligible)
                                 cursor = page.lastOrNull()?.let { HistoryCursor(it.playedAt, it.id, it.remoteOrder) }

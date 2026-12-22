@@ -2,14 +2,17 @@ package com.metrolist.shared.api
 
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.EpisodeItem
+import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.isPodcast
+import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.toSongItem
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -26,7 +29,8 @@ class EpisodeBrowseParsingTest {
                 assertEquals(3723L, episode.duration)
                 val song = episode.toSongItem()
                 assertEquals("episode-one", song.id)
-                assertTrue(song.isPodcast)
+                assertTrue(song.isVideoSong)
+                assertFalse(song.isPodcast)
             }
         }
     }
@@ -40,7 +44,6 @@ class EpisodeBrowseParsingTest {
 
         assertEquals("episode-one", episode.id)
         assertEquals("saved-entry", episode.playlistSetVideoId)
-        assertTrue(episode.toSongItem().isPodcast)
     }
 
     @Test
@@ -51,7 +54,6 @@ class EpisodeBrowseParsingTest {
                 assertEquals("Episode one", episode.title)
                 assertEquals(ArtistTiny("UCcreator", "Creator"), episode.author)
                 assertEquals("MPSPshow", episode.podcastId)
-                assertEquals("MPSPshow", episode.toSongItem().podcastId)
             }
         }
         val multiRow =
@@ -66,6 +68,7 @@ class EpisodeBrowseParsingTest {
                 }}""",
                 ).jsonObject
         assertEquals("MPSPshow", assertIs<EpisodeItem>(YouTubeItemParser.parseItem(multiRow)).podcastId)
+        assertEquals("episode", assertIs<SongItem>(YouTubeResponseParser.parseItem(multiRow)).id)
     }
 
     private fun parseEpisode(

@@ -125,7 +125,7 @@ interface SongDao {
     @Query(
         """
         SELECT song.* FROM song
-        WHERE song.isEpisode = 0 AND song.id IN (
+        WHERE song.id IN (
             SELECT map.songId FROM playlist_song_map map
             JOIN playlist ON playlist.id = map.playlistId
             WHERE (playlist.bookmarkedAt IS NOT NULL OR playlist.isLocal = 1)
@@ -155,7 +155,7 @@ interface SongDao {
     fun likedWidgetSong(): Flow<List<WidgetSong>>
 
     @Query(
-        "SELECT id, thumbnailUrl FROM song WHERE isDownloaded = 1 AND (isEpisode = 0 OR isEpisode IS NULL) ORDER BY dateDownload LIMIT 1",
+        "SELECT id, thumbnailUrl FROM song WHERE isDownloaded = 1 ORDER BY dateDownload LIMIT 1",
     )
     fun downloadedWidgetSong(): Flow<List<WidgetSong>>
 
@@ -683,19 +683,19 @@ interface SongDao {
 
     @Transaction
     @Query(
-        "SELECT * FROM song WHERE isDownloaded = 1 AND (isEpisode = 0 OR isEpisode IS NULL) ORDER BY dateDownload",
+        "SELECT * FROM song WHERE isDownloaded = 1 ORDER BY dateDownload",
     )
     fun downloadedSongsByCreateDateAsc(): Flow<List<Song>>
 
     @Transaction
     @Query(
-        "SELECT * FROM song WHERE isDownloaded = 1 AND (isEpisode = 0 OR isEpisode IS NULL) ORDER BY COALESCE(customTitle, title), id",
+        "SELECT * FROM song WHERE isDownloaded = 1 ORDER BY COALESCE(customTitle, title), id",
     )
     fun downloadedSongsByNameAsc(): Flow<List<Song>>
 
     @Transaction
     @Query(
-        "SELECT * FROM song WHERE isDownloaded = 1 AND (isEpisode = 0 OR isEpisode IS NULL) ORDER BY totalPlayTime",
+        "SELECT * FROM song WHERE isDownloaded = 1 ORDER BY totalPlayTime",
     )
     fun downloadedSongsByPlayTimeAsc(): Flow<List<Song>>
 

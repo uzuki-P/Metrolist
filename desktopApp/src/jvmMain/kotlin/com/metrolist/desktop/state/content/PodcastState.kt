@@ -105,7 +105,7 @@ object PodcastState {
                     }
                 }
             if (PlayerState.explicitPlaybackGeneration != generation) return@launch
-            val songs = complete?.episodes?.map { it.toSongItem(current.podcast.title) }.orEmpty()
+            val songs = complete?.episodes?.map { it.toSongItem() }.orEmpty()
             val replacementGeneration = PlayerState.playbackReplacementGeneration
             songs.firstOrNull()?.let {
                 PlayerState.playTrack(it, songs, advanceGeneration = false, expectedReplacementGeneration = replacementGeneration)

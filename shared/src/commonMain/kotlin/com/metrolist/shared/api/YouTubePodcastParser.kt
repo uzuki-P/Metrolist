@@ -39,7 +39,7 @@ internal object YouTubePodcastParser {
                 val response = load(token)
                 page =
                     withContext(responseDecodeDispatcher) {
-                        val parsed = parseBrowseResponse(response)
+                        val parsed = parseBrowseResponse(response, keepEpisodes = true)
                         val episodes =
                             buildList {
                                 for (items in parsed.sections.values) {
@@ -87,7 +87,7 @@ internal object YouTubePodcastParser {
         podcastId: String,
         savedEpisodes: List<EpisodeItem>,
     ): PodcastPage {
-        val parsed = parseBrowseResponse(response)
+        val parsed = parseBrowseResponse(response, keepEpisodes = true)
         val header = response.header
         val responsiveHeader =
             response.contents

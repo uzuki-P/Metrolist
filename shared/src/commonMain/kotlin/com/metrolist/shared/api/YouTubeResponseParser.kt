@@ -7,6 +7,7 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.model.episodeAsSong
 import com.metrolist.shared.utils.parseAudienceCount
 import io.ktor.client.request.get
 import kotlinx.serialization.json.JsonArray
@@ -681,6 +682,7 @@ internal object YouTubeResponseParser {
         untitledShelfTitle: String? = "Tracks",
         includeRecommendations: Boolean = true,
         classifyPlaylistSuggestions: Boolean = false,
+        keepEpisodes: Boolean = false,
     ): ParsedBrowse {
         val sections = mutableMapOf<String, List<YTItem>>()
         val continuationTokens = mutableSetOf<String>()
@@ -745,7 +747,7 @@ internal object YouTubeResponseParser {
                             ?: item["musicTwoRowItemRenderer"]?.jsonObject
                             ?: item["musicNavigationButtonRenderer"]?.jsonObject
                             ?: item
-                    parseItem(renderer)
+                    YouTubeItemParser.parseItem(renderer)
                 }
             if (items.isNotEmpty()) {
                 sections["Continuation"] = sections["Continuation"].orEmpty() + items
@@ -760,7 +762,7 @@ internal object YouTubeResponseParser {
             val itemsArray = shelf["contents"]?.jsonArray ?: shelf["items"]?.jsonArray
             val sectionTitle = shelf.shelfTitle("Continuation", classifySuggestions)
             if (itemsArray != null) {
-                val items = itemsArray.mapNotNull { parseItem(it.jsonObject) }
+                val items = itemsArray.mapNotNull { YouTubeItemParser.parseItem(it.jsonObject) }
                 if (items.isNotEmpty()) {
                     sections[sectionTitle] = sections[sectionTitle].orEmpty() + items
                 }
@@ -809,7 +811,7 @@ internal object YouTubeResponseParser {
                                     sections[title] = sections[title].orEmpty() + items
                                 }
                             } else {
-                                parseItem(subObj)?.let(itemContents::add)
+                                YouTubeItemParser.parseItem(subObj)?.let(itemContents::add)
                             }
                         }
                         if (itemContents.isNotEmpty() && sectionTitle.isNotEmpty()) {
@@ -847,7 +849,7 @@ internal object YouTubeResponseParser {
                             )
                             recordContinuation(childObject, childObject.continuationSectionTitle(classifyPlaylistSuggestions))
                             if (sections.values.sumOf { it.size } == before) {
-                                parseItem(childObject)?.let { item ->
+                                YouTubeItemParser.parseItem(childObject)?.let { item ->
                                     sections["Continuation"] = sections["Continuation"].orEmpty() + item
                                 }
                             }
@@ -863,7 +865,7 @@ internal object YouTubeResponseParser {
                         )
                         recordContinuation(section, section.continuationSectionTitle(classifyPlaylistSuggestions))
                         if (sections.values.sumOf { it.size } == before) {
-                            parseItem(section)?.let { item ->
+                            YouTubeItemParser.parseItem(section)?.let { item ->
                                 sections["Continuation"] = sections["Continuation"].orEmpty() + item
                             }
                         }
@@ -898,7 +900,7 @@ internal object YouTubeResponseParser {
         }
 
         return ParsedBrowse(
-            sections = sections,
+            sections = if (keepEpisodes) sections else sections.mapValues { (_, items) -> items.map(YTItem::episodeAsSong) },
             continuation = continuationTokens.singleOrNull(),
             continuationAmbiguous = continuationTokens.size > 1,
             continuationBranches = continuationBranches.values.toSet(),
@@ -916,7 +918,7 @@ internal object YouTubeResponseParser {
         val releaseCard = shelfObj["musicCardShelfRenderer"]?.jsonObject
         if (releaseCard != null) {
             val release =
-                parseItem(
+                YouTubeItemParser.parseItem(
                     buildJsonObject {
                         releaseCard.forEach { (key, value) -> put(key, value) }
                         releaseCard["onTap"]?.let { put("navigationEndpoint", it) }
@@ -952,7 +954,7 @@ internal object YouTubeResponseParser {
         val items =
             itemsArray?.mapNotNull { item ->
                 val itemObj = item.jsonObject
-                parseItem(
+                YouTubeItemParser.parseItem(
                     itemObj["musicResponsiveListItemRenderer"]?.jsonObject
                         ?: itemObj["musicTwoRowItemRenderer"]?.jsonObject
                         ?: itemObj["musicNavigationButtonRenderer"]?.jsonObject
@@ -1012,5 +1014,5 @@ internal object YouTubeResponseParser {
                 .runText()
             ?: default
 
-    internal fun parseItem(item: JsonObject?): YTItem? = YouTubeItemParser.parseItem(item)
+    internal fun parseItem(item: JsonObject?): YTItem? = YouTubeItemParser.parseItem(item)?.episodeAsSong()
 }

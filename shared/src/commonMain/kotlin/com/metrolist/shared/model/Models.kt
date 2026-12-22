@@ -228,23 +228,24 @@ fun YTItem.isAvailableOffline(cachedSongIds: Set<String>): Boolean =
 fun List<SongItem>.withDownloadsPlayable(downloadedSongIds: Set<String>): List<SongItem> =
     map { if (it.isUnavailable && it.id in downloadedSongIds) it.copy(isUnavailable = false) else it }
 
-fun EpisodeItem.toSongItem(podcastTitle: String? = null): SongItem =
+/** Metrolist+ plays episodes as ordinary video songs, so the show is not kept as an album or podcast link. */
+fun EpisodeItem.toSongItem(): SongItem =
     SongItem(
         id = id,
         title = title,
         thumbnail = thumbnail,
         artists = listOfNotNull(author),
-        album = podcastId?.let { AlbumTiny(it, podcastTitle ?: author?.name.orEmpty()) },
+        album = null,
         duration = duration,
         musicVideoType = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE",
         playlistSetVideoId = playlistSetVideoId,
-        podcastId = podcastId,
         libraryAddedAt = libraryAddedAt,
         libraryUpdatedAt = libraryUpdatedAt,
-        playbackPositionMs = playbackPositionMs,
-        playbackProgressPercent = playbackProgressPercent,
         isUnavailable = isUnavailable,
     )
+
+/** YouTube labels some music uploads as episodes. Lists outside the podcast pages show them as songs. */
+fun YTItem.episodeAsSong(): YTItem = if (this is EpisodeItem) toSongItem() else this
 
 /** Apply only played-state fields so a concurrent save/update is not overwritten. */
 fun EpisodeItem.withPlayedUpdate(update: EpisodeItem): EpisodeItem =
@@ -447,7 +448,7 @@ fun List<SearchFilter>.filterAvailableSearchFilters(
 
 fun List<YTItem>.filterEpisodeSearchResults(filter: SearchFilter): List<YTItem> =
     if (filter == SearchFilter.EPISODE) {
-        filter { it is EpisodeItem || (it is SongItem && it.isPodcast) }
+        filter { it is EpisodeItem || (it is SongItem && it.isLabeledPodcastEpisode) }
     } else {
         this
     }
@@ -484,6 +485,7 @@ val SongItem.isNonMusicalVideo: Boolean
     get() =
         isVideoSong &&
             musicVideoType != MUSIC_VIDEO_TYPE_UNSPECIFIED_VIDEO &&
+            !isLabeledPodcastEpisode &&
             !isOfficialMusicVideo
 
 val SongItem.canSwitchToMusicVideo: Boolean
@@ -521,6 +523,10 @@ val YTItem.thumbnailAspectRatio: Float
 val YTItem.displayThumbnailUrl: String?
     get() = (this as? SongItem)?.previewThumbnailUrl ?: thumbnail
 
+/** YouTube's own label, used only to answer an episode search. It must not change how a song plays or lists. */
+val SongItem.isLabeledPodcastEpisode: Boolean
+    get() = parseMusicVideoType(musicVideoType) == MusicVideoType.PODCAST_EPISODE
+
 val YTItem.isPodcast: Boolean
     get() =
         when (this) {
@@ -536,11 +542,7 @@ val YTItem.isPodcast: Boolean
                 id.isPodcastBrowseId()
             }
 
-            is SongItem -> {
-                !podcastId.isNullOrBlank() ||
-                    parseMusicVideoType(musicVideoType) == MusicVideoType.PODCAST_EPISODE
-            }
-
+            // Metrolist+ treats every playable song as music, including the ones YouTube labels as episodes.
             else -> {
                 false
             }

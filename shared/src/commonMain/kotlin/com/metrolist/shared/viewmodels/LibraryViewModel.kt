@@ -1058,7 +1058,6 @@ class LibraryViewModel(
                 }
                 val downloads =
                     (downloadedSongIds?.first()?.let { dao.getSongsByIds(it.toList()) } ?: dao.downloadedSongsByCreateDateAsc().first())
-                        .filterNot { it.song.isEpisode }
                 localDownloadedSongs =
                     downloads.map { it.toLibrarySongItem() }.withDownloadsPlayable(downloads.mapTo(mutableSetOf(), Song::id))
                 val playlistSongs =
@@ -1082,7 +1081,6 @@ class LibraryViewModel(
                 dao
                     .songsByCreateDateAsc()
                     .first()
-                    .filterNot { it.song.isEpisode }
                     .map { it.toLibrarySongItem() }
             } else {
                 emptyList()
@@ -1291,8 +1289,11 @@ class LibraryViewModel(
                 val remoteSongIds = items.filterIsInstance<SongItem>().mapTo(mutableSetOf()) { it.id }
                 remoteSongIds += episodes.map { it.id }
                 librarySongs.forEach { song ->
-                    val key = if (song.song.isEpisode) "episode:${song.song.id}" else "song:${song.song.id}"
-                    if (!song.song.isLocal && key in confirmedRemovals && song.song.id !in remoteSongIds) {
+                    // A stored episode can be tracked under either key, because it now arrives as a song.
+                    val removed =
+                        "song:${song.song.id}" in confirmedRemovals ||
+                            (song.song.isEpisode && "episode:${song.song.id}" in confirmedRemovals)
+                    if (!song.song.isLocal && removed && song.song.id !in remoteSongIds) {
                         dao.inLibrary(song.song.id, null)
                     }
                 }

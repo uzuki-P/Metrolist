@@ -1023,7 +1023,7 @@ internal fun MobilePodcastScreen(
         remember(page, blockedVersion) {
             val blocked = BlockedContent.snapshot()
             page?.let { loaded ->
-                loaded.copy(episodes = loaded.episodes.filterNot { blocked.isBlocked(it.toSongItem(loaded.podcast.title)) })
+                loaded.copy(episodes = loaded.episodes.filterNot { blocked.isBlocked(it.toSongItem()) })
             }
         }
     PodcastContent(
@@ -1038,7 +1038,7 @@ internal fun MobilePodcastScreen(
         isPlaying = playbackState.isPlaying,
         onPlay = {
             currentPage?.let { loaded ->
-                val songs = loaded.episodes.map { it.toSongItem(loaded.podcast.title) }
+                val songs = loaded.episodes.map { it.toSongItem() }
                 if (songs.isNotEmpty()) playbackController.play(songs.first(), songs)
             }
         },
@@ -1066,7 +1066,7 @@ internal fun MobilePodcastScreen(
         onEpisodeClick = { episode ->
             currentPage?.let { loaded ->
                 val index = loaded.episodes.indexOf(episode)
-                val songs = loaded.episodes.map { it.toSongItem(loaded.podcast.title) }
+                val songs = loaded.episodes.map { it.toSongItem() }
                 if (index >= 0) playbackController.playQueue(songs, index, loaded.podcast.title)
             }
         },
@@ -1111,10 +1111,10 @@ internal fun MobilePodcastScreen(
             }
         },
         onPlayNext = { episode ->
-            playbackController.playNext(listOf(episode.toSongItem(currentPage?.podcast?.title)))
+            playbackController.playNext(listOf(episode.toSongItem()))
         },
         onAddToQueue = { episode ->
-            playbackController.addToQueue(listOf(episode.toSongItem(currentPage?.podcast?.title)))
+            playbackController.addToQueue(listOf(episode.toSongItem()))
         },
         onDownload = null,
         onShare = { episode ->

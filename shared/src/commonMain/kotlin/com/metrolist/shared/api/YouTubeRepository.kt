@@ -85,6 +85,7 @@ import com.metrolist.shared.model.SearchSummaryPage
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.isEditablePlaylistId
+import com.metrolist.shared.model.isLabeledPodcastEpisode
 import com.metrolist.shared.model.isLiveType
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
@@ -1961,7 +1962,7 @@ class YouTubeRepository(
                 when (filter) {
                     SearchFilter.SONG -> it is SongItem && !it.isPodcast && !it.isVideoSong
                     SearchFilter.VIDEO -> it is SongItem && it.isVideoSong
-                    SearchFilter.EPISODE -> it is SongItem && it.isPodcast
+                    SearchFilter.EPISODE -> it is SongItem && it.isLabeledPodcastEpisode
                     SearchFilter.ALBUM -> it is AlbumItem
                     SearchFilter.ARTIST -> it is ArtistItem
                     SearchFilter.FEATURED_PLAYLIST, SearchFilter.COMMUNITY_PLAYLIST -> it is PlaylistItem

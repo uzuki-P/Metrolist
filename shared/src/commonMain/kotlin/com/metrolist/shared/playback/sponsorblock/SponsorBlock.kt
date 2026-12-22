@@ -1,9 +1,8 @@
 package com.metrolist.shared.playback.sponsorblock
 
 import com.metrolist.shared.deviceconnect.DeviceCrypto
-import com.metrolist.shared.model.MusicVideoType
 import com.metrolist.shared.model.SongItem
-import com.metrolist.shared.model.parseMusicVideoType
+import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.network.ExpectedHttpFailureStatusCodes
 import com.metrolist.shared.network.createHttpClient
 import com.metrolist.shared.network.readTextLimited
@@ -35,7 +34,7 @@ internal fun canSkipPodcastSegments(
     enabled: Boolean,
 ): Boolean =
     enabled && song != null && !song.isLocal && !song.isUploaded && !song.id.startsWith("local_") &&
-        parseMusicVideoType(song.musicVideoType) == MusicVideoType.PODCAST_EPISODE
+        song.isPodcast
 
 internal data class SponsorBlockSegment(
     val startMs: Long,

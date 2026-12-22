@@ -40,7 +40,7 @@ suspend fun loadMediaItemSongs(item: YTItem): List<SongItem> {
         is PodcastItem -> {
             // Every page, so playback covers the whole podcast and can start from its first episode.
             buildList {
-                repository.getPodcastPages(item.id).collect { page -> page.episodes.mapTo(this) { it.toSongItem(page.podcast.title) } }
+                repository.getPodcastPages(item.id).collect { page -> page.episodes.mapTo(this) { it.toSongItem() } }
             }
         }
 
