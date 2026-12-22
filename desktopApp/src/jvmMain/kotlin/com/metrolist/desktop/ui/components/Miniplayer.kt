@@ -113,6 +113,7 @@ import com.metrolist.desktop.utils.ComposeTrayManager
 import com.metrolist.desktop.utils.WaylandScale
 import com.metrolist.desktop.utils.WindowDragHandle
 import com.metrolist.desktop.window.DesktopWindow
+import com.metrolist.desktop.window.WindowFrameStyle
 import com.metrolist.desktop.window.WindowVisibility
 import com.metrolist.desktop.window.WindowsMiniPlayerWindowFrame
 import com.metrolist.desktop.window.asComposeFrameWindowScope
@@ -195,9 +196,7 @@ fun MiniplayerWindow() {
             track?.id,
             LyricsState.providerSearch,
             PlayerState.isSubtitleActive,
-            Settings.shared.lyricsProviderOrder,
-            Settings.shared.lyricsEnabledProviders,
-            Settings.shared.lyricsYoutubeCaptionsEnabled,
+            Settings.shared.lyricsFetchProviders,
             Settings.shared.preferWordSyncedLyrics,
             network.connected,
         ) {
@@ -221,7 +220,7 @@ fun MiniplayerWindow() {
         title = miniplayerTitle,
         resizable = false,
         visible = true,
-        undecorated = !OsUtil.isWindows,
+        frameStyle = if (OsUtil.isWindows) WindowFrameStyle.System else WindowFrameStyle.Borderless,
         transparent = transparentWindow,
         state = windowState,
         alwaysOnTop = true,

@@ -104,7 +104,7 @@ fun FloatingLyricsWindow() {
     val settings = Settings.shared
     val enabled = settings.floatingLyricsEnabled
     val track = PlayerState.currentTrack
-    LaunchedEffect(enabled, track?.id, settings.lyricsProviderOrder, settings.lyricsEnabledProviders) {
+    LaunchedEffect(enabled, track?.id, settings.lyricsFetchProviders) {
         if (enabled && track != null) LyricsState.fetchLyrics(track)
     }
     // A pause only counts once it lasts, so skipping between songs does not flash the window.
