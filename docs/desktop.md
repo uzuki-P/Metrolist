@@ -28,7 +28,7 @@ Linux launchers default `WEBKIT_DISABLE_DMABUF_RENDERER` and `WEBKIT_DISABLE_COM
 
 Desktop prefers the bundled `bgutil` PO-token sidecar over the hidden browser WebView so normal playback avoids loading WebKitGTK, WebView2 or WKWebView into memory. The managed sidecar starts on demand, pre-mints tokens for the next two queued tracks while warm, keeps minted tokens cached for ten minutes, and stops itself after three seconds of inactivity.
 
-When the sidecar is unavailable or fails, such as on Windows ARM64 where no sidecar binary exists, or when a playback profile requires webpage attestation, the provider uses the hidden page-bound WebView on demand. That hidden WebView is created on first use and reused until shutdown. Idle release navigates it to `about:blank` after fifteen seconds; the next request loads a fresh attestation document. This bounds native views and contexts because Wry 0.54.2 can retain them after disposal. One idle WebKit process can remain resident after fallback. Login and Last.fm views keep their own lifecycles. The runtime loads pages and runs scripts through the native view, not through Compose state, because a window hidden to the tray renders no frames and never recomposes. A request that times out fails on its own and does not disable the WebView.
+When the sidecar is unavailable or fails, such as on Windows ARM64 where no sidecar binary exists, or when a SABR late-token supplier requests webpage attestation, the provider uses the hidden page-bound WebView on demand. Client selection only sees webpage attestation as an active provider once the WebView is the active route, so clients that require webpage attestation at player-request time never receive a sidecar token. That hidden WebView is created on first use and reused until shutdown. Idle release navigates it to `about:blank` after fifteen seconds; the next request loads a fresh attestation document. This bounds native views and contexts because Wry 0.54.2 can retain them after disposal. One idle WebKit process can remain resident after fallback. Login and Last.fm views keep their own lifecycles. The runtime loads pages and runs scripts through the native view, not through Compose state, because a window hidden to the tray renders no frames and never recomposes. A request that times out fails on its own and does not disable the WebView.
 
 On Windows, the event dispatch thread creates both the hidden WebView2 parent window and its browser. The parent has no owner. Attaching the browser to the main AWT frame can deadlock the toolkit and event dispatch threads when an input method such as Weasel positions its candidate window.
 
@@ -282,6 +282,10 @@ Desktop playback installs FFmpeg's native log callback. Warnings and errors go t
 ### Crash reports
 
 After a crash, restart the app once so the previous-exit diagnostic is written. Then collect `app.log`, its recent archives, any `hs_err_pid<PID>.log`, and `session-running.txt` if present. On Windows these are in `%USERPROFILE%\.local\state\metrolist\logs`, or `%XDG_STATE_HOME%\metrolist\logs` when `XDG_STATE_HOME` is set. After a video-load failure, export the playback event log. Include the build ID, exact failure time, track link, OS version, GPU and driver version. On Windows, also include the Event Viewer Application Error entry.
+
+### Windows media controls
+
+If Windows media controls do not appear, look for `SystemMediaManager` warnings in `app.log`. They name the Windows call that failed and its error code. Nucleus itself reports nothing.
 
 ### Account sync failures
 

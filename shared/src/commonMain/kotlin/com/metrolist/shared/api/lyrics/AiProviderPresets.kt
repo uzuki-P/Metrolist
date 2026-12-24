@@ -53,12 +53,15 @@ data class AiProviderPreset(
 
     fun isKeylessFreeModel(modelId: String): Boolean = keyless && curatedModel(modelId)?.info?.free == true
 
+    /** Another hand-picked free model can take over when this one is busy or gone. */
+    fun hasFreeAlternatives(modelId: String): Boolean =
+        if (keyless) isKeylessFreeModel(modelId) else id == "OpenRouter" && modelId.endsWith(":free")
+
     fun allowsFreeModel(model: AiModelInfo): Boolean = model.free && (keyless || model.id.endsWith(":free"))
 }
 
 object AiProviderPresets {
     private const val LEGACY_CUSTOM = "Custom"
-    const val LEGACY_GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     val all: List<AiProviderPreset> =
         listOf(
@@ -174,6 +177,9 @@ object AiProviderPresets {
             AiProviderPreset("DeepL (keyless)", AiProviderGroup.SERVICE),
             AiProviderPreset("Google Translate", AiProviderGroup.SERVICE),
         )
+
+    /** Works without an account or API key, so first-time setup uses it. */
+    val keylessDefault: AiProviderPreset get() = all.first { it.keyless }
 
     val defaultLyricsModel: String get() = all.first { it.id == "OpenRouter" }.defaultModel
 

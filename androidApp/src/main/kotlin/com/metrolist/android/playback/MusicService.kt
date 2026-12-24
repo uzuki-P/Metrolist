@@ -2152,8 +2152,6 @@ class MusicService :
                 )
             budget = decision.budget
             if (decision.action == PlaybackRecoveryAction.NONE) break
-            excludedProfiles +=
-                PlaybackRecoveryPolicy.recoveryExclusions(failureCategory, failedResource, failure.playbackPositionMs, decision.action)
             PlaybackEventLog.info(
                 kind = PlaybackEventKind.RECOVERY,
                 message = "Trying Android playback recovery action ${decision.action}.",
@@ -2187,6 +2185,9 @@ class MusicService :
                         hints = hints,
                         category = failureCategory,
                     )
+                    if (failureCategory != PlaybackFailureCategory.URL_EXPIRED) {
+                        excludedProfiles += resource.profileId
+                    }
                 }
 
             // Music video streams fail in ways their audio does not, so the last request asks for the audio alone.

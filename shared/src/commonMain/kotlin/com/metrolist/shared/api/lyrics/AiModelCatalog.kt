@@ -108,22 +108,18 @@ class AiModelCatalog(
         savedModel: String,
         freeOnly: Boolean = false,
     ): String {
-        val effectiveBaseUrl =
-            if (preset.id == "Gemini" && baseUrl == AiProviderPresets.LEGACY_GEMINI_ENDPOINT) {
-                preset.endpoint
-            } else {
-                baseUrl
-            }
-        if (!preset.isAi || preset.editableEndpoint || effectiveBaseUrl != preset.endpoint) return savedModel
-        val models = models(preset, apiKey, effectiveBaseUrl).getOrNull() ?: return savedModel
+        if (!preset.isAi || preset.editableEndpoint || baseUrl != preset.endpoint) return savedModel
+        val models = models(preset, apiKey, baseUrl).getOrNull() ?: return savedModel
         // Only a successful provider response can prove a saved model has disappeared.
-        val ids = lock.withLock { availableIds[cacheKey(preset, apiKey, effectiveBaseUrl)] } ?: return savedModel
+        val ids = lock.withLock { availableIds[cacheKey(preset, apiKey, baseUrl)] } ?: return savedModel
         if (ids.isEmpty()) return savedModel
         val candidates = models.filter { it.id in ids }
         val savedAllowedForFreeOnly =
             candidates.firstOrNull { it.id == savedModel }?.let { preset.allowsFreeModel(it) } == true
-        if (savedModel in ids && (!freeOnly || savedAllowedForFreeOnly)) return savedModel
-        return defaultModel(preset, candidates, freeOnly = freeOnly || savedModel.endsWith(":free")) ?: savedModel
+        // A model picked because it is free must not turn into a paid one when its offer ends.
+        val staysFree = freeOnly || preset.curatedModel(savedModel)?.let { preset.allowsFreeModel(it.info) } == true
+        if (savedModel in ids && (!staysFree || savedAllowedForFreeOnly)) return savedModel
+        return defaultModel(preset, candidates, freeOnly = staysFree || savedModel.endsWith(":free")) ?: savedModel
     }
 
     /** Median output speed over the last 30 minutes for the fastest OpenRouter endpoint; null when unknown. */
