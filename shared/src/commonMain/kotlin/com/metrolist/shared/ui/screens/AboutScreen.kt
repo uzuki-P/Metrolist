@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
@@ -84,6 +85,7 @@ import com.metrolist.shared.generated.resources.devtools_enabled
 import com.metrolist.shared.generated.resources.metro_easter_egg_disabled
 import com.metrolist.shared.generated.resources.metro_easter_egg_enabled
 import com.metrolist.shared.generated.resources.play
+import com.metrolist.shared.generated.resources.plus_build
 import com.metrolist.shared.generated.resources.stands_with_palestine
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SliderStyle
@@ -94,7 +96,33 @@ import com.metrolist.shared.ui.utils.toPolygonShape
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.getAppArchitecture
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.format
+import kotlinx.datetime.format.DayOfWeekNames
+import kotlinx.datetime.format.MonthNames
+import kotlinx.datetime.format.char
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Instant
+
+// The Metrolist+ build label is English only, like its string.
+private val COMMIT_TIME_FORMAT =
+    LocalDateTime.Format {
+        dayOfWeek(DayOfWeekNames.ENGLISH_ABBREVIATED)
+        chars(", ")
+        day()
+        char(' ')
+        monthName(MonthNames.ENGLISH_ABBREVIATED)
+        char(' ')
+        year()
+        char(' ')
+        hour()
+        char(':')
+        minute()
+        char(':')
+        second()
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -390,6 +418,24 @@ private fun AppHeaderCard(
                     stringResource(if (isDebug) Res.string.build_type_debug else Res.string.build_type_release),
                     colorScheme.secondaryContainer,
                     colorScheme.onSecondaryContainer,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            val commitTime =
+                remember {
+                    Instant
+                        .fromEpochSeconds(BuildConfig.PLUS_COMMIT_EPOCH_SECONDS)
+                        .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
+                        .format(COMMIT_TIME_FORMAT)
+                }
+            SelectionContainer {
+                Text(
+                    text = stringResource(Res.string.plus_build, BuildConfig.PLUS_COMMIT, commitTime),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
         }

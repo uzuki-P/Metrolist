@@ -284,6 +284,21 @@ tasks.matching { it.name == "lintAnalyzeAndroidHostTest" || it.name == "generate
 }
 
 val appVersion = providers.gradleProperty("appVersion").get()
+
+// Metrolist+: the commit identifies a fork build, because appVersion follows upstream.
+val plusCommit =
+    providers
+        .exec {
+            // CI rewrites tracked files, such as icons, before it builds.
+            val dirty = if (System.getenv("CI").isNullOrEmpty()) listOf("--dirty") else emptyList()
+            commandLine(listOf("git", "describe", "--always", "--abbrev=9", "--exclude=*") + dirty)
+        }.standardOutput.asText
+        .map(String::trim)
+val plusCommitEpochSeconds =
+    providers
+        .exec { commandLine("git", "log", "-1", "--format=%ct") }
+        .standardOutput.asText
+        .map(String::trim)
 val innerTubeXVersion = providers.gradleProperty("innerTubeXVersion").get()
 val bundledLanguageXmlFactory =
     XMLInputFactory.newInstance().apply {
@@ -844,6 +859,8 @@ val generateBuildConfig =
         inputs.property("lyprioBaseUrl", buildsFoss.map { if (it) "" else lyprioBaseUrl })
         inputs.property("lyprioHmacKey", buildsFoss.map { if (it) "" else lyprioHmacKey })
         inputs.property("appVersion", appVersion)
+        inputs.property("plusCommit", plusCommit)
+        inputs.property("plusCommitEpochSeconds", plusCommitEpochSeconds)
         inputs.property("bundledLanguageTags", bundledLanguageTags.joinToString(","))
 
         inputs.property("debug", buildsFoss.map { metrolistDebugProp ?: xcodeDebug ?: (!it && !isReleaseTask) })
@@ -869,6 +886,8 @@ val generateBuildConfig =
                     const val LYPRIO_BASE_URL = "${inputs.properties["lyprioBaseUrl"]}"
                     const val LYPRIO_HMAC_KEY = "${inputs.properties["lyprioHmacKey"]}"
                     const val APP_VERSION = "${inputs.properties["appVersion"]}"
+                    const val PLUS_COMMIT = "${inputs.properties["plusCommit"]}"
+                    const val PLUS_COMMIT_EPOCH_SECONDS = ${inputs.properties["plusCommitEpochSeconds"]}L
                     const val BUNDLED_LANGUAGE_TAGS = "${inputs.properties["bundledLanguageTags"]}"
                     const val DEBUG = ${inputs.properties["debug"]}
                 }

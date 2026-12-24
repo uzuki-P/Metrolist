@@ -72,7 +72,6 @@ import com.metrolist.shared.generated.resources.account_login_with_token_hint
 import com.metrolist.shared.generated.resources.account_logout_confirm
 import com.metrolist.shared.generated.resources.account_logout_message
 import com.metrolist.shared.generated.resources.account_menu_license
-import com.metrolist.shared.generated.resources.account_menu_title
 import com.metrolist.shared.generated.resources.account_sign_in
 import com.metrolist.shared.generated.resources.account_user_icon
 import com.metrolist.shared.generated.resources.action_logout
@@ -80,6 +79,7 @@ import com.metrolist.shared.generated.resources.cancel
 import com.metrolist.shared.generated.resources.integrations
 import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.menu_history
+import com.metrolist.shared.generated.resources.plus_version
 import com.metrolist.shared.generated.resources.settings
 import com.metrolist.shared.generated.resources.statistics
 import com.metrolist.shared.generated.resources.switch_youtube_channel
@@ -376,7 +376,7 @@ internal fun AccountMenuContent(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                stringResource(Res.string.account_menu_title, BuildConfig.APP_VERSION),
+                stringResource(Res.string.plus_version, BuildConfig.APP_VERSION, BuildConfig.PLUS_COMMIT),
                 modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = copyDiagnostics).padding(12.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = colorScheme.primary,

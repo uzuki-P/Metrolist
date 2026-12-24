@@ -3794,6 +3794,10 @@
     <string name="action_import">Import</string>
     <!-- Translators: Label for user icon in the account menu. -->
     <string name="account_user_icon">User</string>
+    <!-- Metrolist+ build label. %1$s is the app version; %2$s is the Git commit. -->
+    <string name="plus_version" translatable="false">Metrolist+ %1$s (%2$s)</string>
+    <!-- Metrolist+ build label. %1$s is the Git commit; %2$s is its date and time. -->
+    <string name="plus_build" translatable="false">Metrolist+ build %1$s\n%2$s</string>
     <!-- Translators: Heading for menu in the account menu. %1$s is the app version. -->
     <string name="account_menu_title" translatable="false">Metrolist (%1$s)</string>
     <!-- Translators: Label for not signed in in the account menu. -->

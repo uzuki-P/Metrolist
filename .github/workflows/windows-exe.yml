@@ -84,7 +84,8 @@ jobs:
         run: |
           set -euo pipefail
           version=$(sed -n 's/^appVersion=//p' gradle.properties | tr -d '\r')
-          bash scripts/stage-artifact dist/Metrolist-Plus-Setup.exe metrolist-plus-setup "$version" _apk
+          commit=$(git describe --always --abbrev=9 --exclude='*')
+          bash scripts/stage-artifact dist/Metrolist-Plus-Setup.exe metrolist-plus-setup "$version-$commit" _apk
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
