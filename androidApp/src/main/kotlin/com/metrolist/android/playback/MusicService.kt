@@ -145,13 +145,18 @@ import com.metrolist.shared.playback.QueuePlaybackRequest
 import com.metrolist.shared.playback.SleepTimerController
 import com.metrolist.shared.playback.TokenlessStreamRenewal
 import com.metrolist.shared.playback.asManuallyAddedQueueItem
+import com.metrolist.shared.playback.automix.Automix
+import com.metrolist.shared.playback.automix.MixPreviewSource
 import com.metrolist.shared.playback.enqueueOrStartQueue
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.findPlaybackHttpStatusCode
 import com.metrolist.shared.playback.fromPlaylist
 import com.metrolist.shared.playback.isMediaTransportFailure
+import com.metrolist.shared.playback.mixingPair
+import com.metrolist.shared.playback.normalizationGain
 import com.metrolist.shared.playback.observePlaybackCheckpoints
 import com.metrolist.shared.playback.playbackAudioQuality
+import com.metrolist.shared.playback.playbackNormalizationGain
 import com.metrolist.shared.playback.shouldSkipAfterPlaybackFailure
 import com.metrolist.shared.playback.sponsorblock.observeSponsorBlockSkipping
 import com.metrolist.shared.scrobble.ScrobbleManager
@@ -206,6 +211,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -414,6 +420,7 @@ class MusicService :
     lateinit var castManager: JvmCastManager
         private set
     private val castSelectionGeneration = AtomicLong(0L)
+    private var pendingCastHandoffs = 0
     private var castWakeLock: PowerManager.WakeLock? = null
     private var castWifiLock: WifiManager.WifiLock? = null
     var media3Player: Player? = null
@@ -738,6 +745,11 @@ class MusicService :
                 audioCacheManager = audioCacheManager,
                 musicVideoResolver = musicVideoResolver,
                 queue = queueCoordinator,
+                isCasting = { pendingCastHandoffs > 0 || castManager.state.value.status != CastConnectionStatus.DISCONNECTED },
+                mixingPair = { playlistId, from, to ->
+                    mixingAnalysis.enqueueAndAwait(playlistId, listOf(from, to))
+                    database.dao().mixingPair(playlistId, from.id, to.id)
+                },
                 fetchPlaybackResource = { song, wantVideo, readSpanProbe ->
                     fetchPlaybackResource(song, wantVideo, readSpanProbe).resource
                 },
@@ -1242,6 +1254,10 @@ class MusicService :
                     castManager.showError(CastError.UNSUPPORTED_STREAM)
                     return@launch
                 }
+                val durationMs = transitions.unclippedDurationMs
+                transitions.invalidateMixForCast()
+                // Cancelling a native handoff can promote the next occurrence.
+                if (!isCurrentHandoff()) return@launch
                 val previousCastState = castManager.state.value.takeIf { it.isConnected }
                 val queue = player.queueState.value
                 val entry = queue.entries.getOrNull(queue.currentIndex)
@@ -1257,6 +1273,7 @@ class MusicService :
                 if (previousCastState == null && playing) player.pause()
                 previousCastState?.let { castDisconnectSuppression.beginReplacement() }
                 handedOff = true
+                pendingCastHandoffs++
                 val connected =
                     try {
                         castManager.cast(
@@ -1266,7 +1283,7 @@ class MusicService :
                                     song,
                                     song.previewThumbnailUrl,
                                     resource,
-                                    player.duration.value,
+                                    durationMs,
                                     entry,
                                 ),
                             positionMs = position,
@@ -1285,7 +1302,15 @@ class MusicService :
                     restoreLocalPlaybackAfterCast(position, playing)
                 }
             } finally {
-                if (!handedOff) resource?.discardCastTemporaryFile()
+                if (handedOff) {
+                    pendingCastHandoffs--
+                    // A newer local request may have reached its preload delay during the old transfer.
+                    if (pendingCastHandoffs == 0 && castManager.state.value.status == CastConnectionStatus.DISCONNECTED) {
+                        transitions.invalidateMixForCast()
+                    }
+                } else {
+                    resource?.discardCastTemporaryFile()
+                }
             }
         }
     }
@@ -1486,6 +1511,7 @@ class MusicService :
     ) {
         // Returning from Cast while the TV app is in the background must not undo its pause-on-background rule.
         val resume = resumePlayback && !shouldPauseLocalPlaybackInBackground()
+        if (pendingCastHandoffs == 0) transitions.invalidateMixForCast()
         if (player.retryPendingQueuePlayback(positionMs, resume)) {
             // Reloading the Cast song locally continues the same play in listening history.
             listeningHistory.continueSessionOnRequest(player.latestQueuePlaybackRequestId)
@@ -1616,6 +1642,8 @@ class MusicService :
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
             }
 
+        val initialLikeFirst = Settings.shared.replaceSystemPreviousWithLike
+        val initialButtons = createMediaButtonPreferences(initialLikeFirst)
         mediaSession =
             MediaLibrarySession
                 .Builder(this, media3Player!!, AutomotiveSessionCallback())
@@ -1645,8 +1673,15 @@ class MusicService :
                             .build(),
                     ),
                 ).setSessionActivity(sessionActivityPendingIntent)
-                .setMediaButtonPreferences(createMediaButtonPreferences(Settings.shared.replaceSystemPreviousWithLike))
-                .build()
+                .apply {
+                    if (initialLikeFirst) {
+                        setMediaButtonPreferences(initialButtons)
+                    } else {
+                        // Reserving the skip slots can collapse the seek bar when System UI shows the timestamps.
+                        @Suppress("DEPRECATION")
+                        setCustomLayout(initialButtons)
+                    }
+                }.build()
                 .also(::addSession)
                 .also { session ->
                     @Suppress("DEPRECATION")
@@ -1683,9 +1718,20 @@ class MusicService :
                 state to settings
             }.distinctUntilChanged()
                 .collect { (_, settings) ->
-                    mediaSession?.setMediaButtonPreferences(
-                        createMediaButtonPreferences(settings.first, createRadioButton(startRadioLabel), createAddToPlaylistButton()),
-                    )
+                    val session = mediaSession ?: return@collect
+                    val likeFirst = settings.first
+                    val buttons = createMediaButtonPreferences(likeFirst, createRadioButton(startRadioLabel), createAddToPlaylistButton())
+                    if (likeFirst) {
+                        session.setMediaButtonPreferences(buttons)
+                    } else {
+                        if (session.mediaButtonPreferences.isNotEmpty()) {
+                            // Clearing preferences alone leaves Media3's slot reservations in the platform extras.
+                            session.setMediaButtonPreferences(emptyList())
+                            session.setSessionExtras(session.sessionExtras)
+                        }
+                        @Suppress("DEPRECATION")
+                        session.setCustomLayout(buttons)
+                    }
                 }
         }
     }
@@ -2582,6 +2628,7 @@ class MusicService :
                             videoPlaybackEnabled = Settings.shared.musicVideoPlaybackEnabled,
                             networkConnected = PlaybackNetworkStateStore.current.connected,
                             guestPlaybackLocked = AndroidListenTogetherManager.isGuestPlaybackLocked,
+                            mixed = player.isMixing(sourceSong),
                         ),
                     isCounterpartAllowed = { !BlockedContent.isBlocked(it) && !SoundProof.matches(it) },
                     resolveMusicTrack = musicVideoResolver::resolveMusicTrack,
@@ -2624,6 +2671,16 @@ class MusicService :
             var result =
                 selection.cachedAudio?.let { PlaybackFetchResult(resource = it) }
                     ?: resolveWithinBudget()
+            if (result.resource == null && result.failure != null && wantVideo) {
+                try {
+                    cachedAudioResource(wantVideo = true, videoResolutionFailed = true) {
+                        audioCacheManager.getCachedPlaybackResource(playbackSong)
+                    }?.let { result = PlaybackFetchResult(resource = it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
             while (
                 result.resource == null &&
                 result.failure != null &&
@@ -3541,8 +3598,9 @@ class MusicService :
                 .collect { position -> if (position != null) savePlaybackState() }
         }
         serviceScope.launch {
-            combine(player.queueSnapshots, repeatMode) { queue, repeat -> queue to repeat }
-                .distinctUntilChanged()
+            combine(player.queueSnapshots, repeatMode, snapshotFlow { player.mixingOrigin }) { queue, repeat, origin ->
+                Triple(queue, repeat, origin)
+            }.distinctUntilChanged()
                 .collect { savePlaybackState() }
         }
         serviceScope.launch {
@@ -3728,6 +3786,7 @@ class MusicService :
         startPlaying: Boolean = true,
         startVideo: Boolean = false,
         castAutoplay: Boolean? = null,
+        mixingOrigin: String? = null,
     ) {
         playbackBenchmark.cancel()
         queueCoordinator.playQueue(
@@ -3743,6 +3802,7 @@ class MusicService :
             startPlaying,
             startVideo,
             castAutoplay = castAutoplay,
+            mixingOrigin = mixingOrigin,
         )
     }
 
@@ -3815,6 +3875,35 @@ class MusicService :
         isPlaybackLoading: Boolean = false,
         block: suspend () -> T,
     ): T = queueCoordinator.withQueueLoading(isPlaybackLoading, block)
+
+    /** Background BeatWeave analysis (BPM, key, beats) of the songs in mixed playlists. */
+    val mixingAnalysis by lazy {
+        Automix.analysisQueue(serviceScope, database.dao(), player.queueState) { song, urgent ->
+            audioCacheManager.automixSourceFile(song, urgent = urgent)
+        }
+    }
+
+    /** A complete local copy of [song] with its loudness gain, for the transition editor's live preview. */
+    suspend fun mixPreviewSource(song: SongItem): MixPreviewSource? {
+        val resource = fetchPlaybackResource(song, wantVideo = false).resource
+        // Analysis may have kept verified audio even when the regular player has no offline source.
+        val file = audioCacheManager.automixSourceFile(song, resource, urgent = true, localOnly = resource == null) ?: return null
+        if (resource != null) return MixPreviewSource(file.path, resource.normalizationGain())
+        return withContext(Dispatchers.IO) {
+            val stored = database.dao().format(song.id).first()
+            val bytes = file.length()
+            if (bytes == 0L) return@withContext null
+            val format = stored?.takeIf { it.contentLength == bytes }
+            val gain =
+                playbackNormalizationGain(
+                    loudnessDb = format?.loudnessDb,
+                    enabled = Settings.shared.audioNormalization,
+                    level = Settings.shared.loudnessLevel,
+                    perceptualLoudnessDb = format?.perceptualLoudnessDb,
+                )
+            MixPreviewSource(file.path, gain)
+        }
+    }
 
     private suspend fun fetchPlaybackResource(
         song: SongItem,

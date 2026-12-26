@@ -77,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -142,6 +143,7 @@ import com.metrolist.desktop.storage.DownloadManager
 import com.metrolist.desktop.storage.DownloadState
 import com.metrolist.desktop.storage.downloadQueueSummary
 import com.metrolist.desktop.ui.layouts.AccountMenu
+import com.metrolist.desktop.ui.layouts.LayoutUtils
 import com.metrolist.desktop.utils.WindowDragHandle
 import com.metrolist.desktop.window.DesktopWindowScope
 import com.metrolist.desktop.window.asComposeWindowScope
@@ -177,6 +179,7 @@ import com.metrolist.shared.generated.resources.play
 import com.metrolist.shared.generated.resources.previous
 import com.metrolist.shared.generated.resources.queue
 import com.metrolist.shared.generated.resources.queued
+import com.metrolist.shared.generated.resources.refresh
 import com.metrolist.shared.generated.resources.remove_from_search_history
 import com.metrolist.shared.generated.resources.repeat
 import com.metrolist.shared.generated.resources.retry
@@ -195,6 +198,7 @@ import com.metrolist.shared.ui.components.PlayerControlColors
 import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
+import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
@@ -206,14 +210,12 @@ internal val DesktopTitleBarHeight = 48.dp
 
 @Composable
 fun DesktopWindowScope.CustomTitleBar(
-    title: String,
     colorScheme: ColorScheme,
     searchText: String,
     onSearchChange: (String) -> Unit,
     onSearchFocusChange: (Boolean) -> Unit,
     onMaximize: () -> Unit,
     requestBackgroundFocus: () -> Unit,
-    selectedNavIndex: Int = 0,
     hideSearch: Boolean = false,
     canGoBack: Boolean,
     canGoForward: Boolean,
@@ -292,9 +294,6 @@ fun DesktopWindowScope.CustomTitleBar(
 @Composable
 fun DesktopWindowScope.TopBarWithPlayer(
     colorScheme: ColorScheme,
-    searchText: String,
-    onSearchChange: (String) -> Unit,
-    onSearchFocusChange: (Boolean) -> Unit,
     onMaximized: () -> Unit,
     toggleWindowFullscreen: () -> Unit,
     showSearchInTopBar: Boolean = true,
@@ -368,7 +367,7 @@ fun DesktopWindowScope.TopBarWithPlayer(
                             Row(
                                 modifier = Modifier.width(if (isWindowTight) 128.dp else 280.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.Absolute.Center,
                             ) {
                                 if (!isWindowTight) {
                                     IconButton(
@@ -726,64 +725,67 @@ private fun TitleBarLayout(
     val captionInsets = LocalCaptionBarInsets.current
     val trafficLightInset =
         if (OsUtil.isMac && !Settings.shared.enableSystemWindowFrame && !UiState.isNativeFullscreen) 78.dp else 0.dp
-    Layout(
-        contents =
-            listOf(
-                {
-                    Row(
-                        modifier = Modifier.fillMaxHeight(),
-                        horizontalArrangement = Arrangement.spacedBy(startSpacing),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = start,
-                    )
-                },
-                { Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) { center() } },
-                {
-                    Row(
-                        modifier = Modifier.fillMaxHeight(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = end,
-                    )
-                },
-            ),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(DesktopTitleBarHeight)
-                .background(background),
-    ) { (startMeasurables, centerMeasurables, endMeasurables), constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val edgePadding = 8.dp.roundToPx()
-        val leftInset = trafficLightInset.roundToPx() + edgePadding
-        val rightInset = captionInsets.getRight(this, layoutDirection) + edgePadding
-        val usableWidth = (width - leftInset - rightInset).coerceAtLeast(0)
-        // The start buttons cannot shrink, so in a narrow window the center gives up space to them. The end
-        // group keeps up to a quarter of the width and also gets whatever the center leaves unused.
-        val startPlaceable =
-            startMeasurables.first().measure(Constraints(maxWidth = usableWidth / 2, minHeight = height, maxHeight = height))
-        val endReserve = endMeasurables.first().maxIntrinsicWidth(height).coerceAtMost(usableWidth / 4)
-        val centerMaxWidth = (usableWidth - startPlaceable.width - endReserve).coerceAtMost(usableWidth / 2)
-        val centerPlaceable =
-            centerMeasurables.first().measure(Constraints(maxWidth = centerMaxWidth, minHeight = height, maxHeight = height))
-        val endMaxWidth = usableWidth - startPlaceable.width - centerPlaceable.width
-        val endPlaceable =
-            endMeasurables.first().measure(Constraints(maxWidth = endMaxWidth, minHeight = height, maxHeight = height))
-        // Window insets are physical, so place in physical coordinates and swap the groups for RTL.
-        val isRtl = layoutDirection == LayoutDirection.Rtl
-        val leftPlaceable = if (isRtl) endPlaceable else startPlaceable
-        val rightPlaceable = if (isRtl) startPlaceable else endPlaceable
-        val leftEdge = leftInset + leftPlaceable.width
-        val rightEdge = width - rightInset - rightPlaceable.width
-        val centerX =
-            ((width - centerPlaceable.width) / 2)
-                .coerceAtMost(rightEdge - centerPlaceable.width)
-                .coerceAtLeast(leftEdge)
+    // The title bar draws its own background, so provide the content color a Material surface would.
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Layout(
+            contents =
+                listOf(
+                    {
+                        Row(
+                            modifier = Modifier.fillMaxHeight(),
+                            horizontalArrangement = Arrangement.spacedBy(startSpacing),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = start,
+                        )
+                    },
+                    { Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) { center() } },
+                    {
+                        Row(
+                            modifier = Modifier.fillMaxHeight(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = end,
+                        )
+                    },
+                ),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(DesktopTitleBarHeight)
+                    .background(background),
+        ) { (startMeasurables, centerMeasurables, endMeasurables), constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val edgePadding = 8.dp.roundToPx()
+            val leftInset = trafficLightInset.roundToPx() + edgePadding
+            val rightInset = captionInsets.getRight(this, layoutDirection) + edgePadding
+            val usableWidth = (width - leftInset - rightInset).coerceAtLeast(0)
+            // The start buttons cannot shrink, so in a narrow window the center gives up space to them. The end
+            // group keeps up to a quarter of the width and also gets whatever the center leaves unused.
+            val startPlaceable =
+                startMeasurables.first().measure(Constraints(maxWidth = usableWidth / 2, minHeight = height, maxHeight = height))
+            val endReserve = endMeasurables.first().maxIntrinsicWidth(height).coerceAtMost(usableWidth / 4)
+            val centerMaxWidth = (usableWidth - startPlaceable.width - endReserve).coerceAtMost(usableWidth / 2)
+            val centerPlaceable =
+                centerMeasurables.first().measure(Constraints(maxWidth = centerMaxWidth, minHeight = height, maxHeight = height))
+            val endMaxWidth = usableWidth - startPlaceable.width - centerPlaceable.width
+            val endPlaceable =
+                endMeasurables.first().measure(Constraints(maxWidth = endMaxWidth, minHeight = height, maxHeight = height))
+            // Window insets are physical, so place in physical coordinates and swap the groups for RTL.
+            val isRtl = layoutDirection == LayoutDirection.Rtl
+            val leftPlaceable = if (isRtl) endPlaceable else startPlaceable
+            val rightPlaceable = if (isRtl) startPlaceable else endPlaceable
+            val leftEdge = leftInset + leftPlaceable.width
+            val rightEdge = width - rightInset - rightPlaceable.width
+            val centerX =
+                ((width - centerPlaceable.width) / 2)
+                    .coerceAtMost(rightEdge - centerPlaceable.width)
+                    .coerceAtLeast(leftEdge)
 
-        layout(width, height) {
-            leftPlaceable.place(leftInset, 0)
-            rightPlaceable.place(rightEdge, 0)
-            centerPlaceable.place(centerX, 0)
+            layout(width, height) {
+                leftPlaceable.place(leftInset, 0)
+                rightPlaceable.place(rightEdge, 0)
+                centerPlaceable.place(centerX, 0)
+            }
         }
     }
 }
@@ -807,6 +809,15 @@ private fun TopBarNavigationButtons(
         enabled = canGoForward,
         onClick = onForward,
     )
+    val route = LocalNavigator.current.state.currentRoute
+    val refresh = LayoutUtils.refreshAction(route)
+    TopBarNavigationButton(
+        icon = MetrolistIcons.Outlined.Refresh,
+        contentDescription = stringResource(Res.string.refresh),
+        enabled = refresh != null,
+        isLoading = refresh != null && LayoutUtils.isPageLoading(route),
+        onClick = { refresh?.invoke() },
+    )
 }
 
 @Composable
@@ -815,6 +826,7 @@ private fun TopBarNavigationButton(
     contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    isLoading: Boolean = false,
 ) {
     IconButton(
         onClick = onClick,
@@ -822,6 +834,13 @@ private fun TopBarNavigationButton(
         modifier = Modifier.size(40.dp),
         shapes = IconButtonDefaults.shapes(),
     ) {
+        if (isLoading) {
+            LoadingIndicator(
+                modifier = Modifier.size(24.dp).semantics { this.contentDescription = contentDescription },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@IconButton
+        }
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
@@ -1252,19 +1271,11 @@ fun ExpressiveDownloadIndicatorPill(
     modifier: Modifier = Modifier,
 ) {
     val states = LibraryState.downloadStates
-    val progresses = LibraryState.downloadProgress
     val pendingDownloads =
         remember(states) {
             states.filter { it.value == DownloadState.DOWNLOADING || it.value == DownloadState.QUEUED || it.value == DownloadState.FAILED }
         }
-    val pendingDownloadEntries = remember(pendingDownloads) { pendingDownloads.entries.toList() }
     val isVisible = pendingDownloads.isNotEmpty()
-    val summary = downloadQueueSummary(pendingDownloads, progresses, LibraryState.sessionCompletedCount)
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = summary.progress,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-    )
 
     var showMenu by remember { mutableStateOf(false) }
 
@@ -1299,6 +1310,13 @@ fun ExpressiveDownloadIndicatorPill(
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 ),
     ) {
+        val progresses = LibraryState.downloadProgress
+        val pendingDownloadEntries = remember(pendingDownloads) { pendingDownloads.entries.toList() }
+        val summary = downloadQueueSummary(pendingDownloads, progresses, LibraryState.sessionCompletedCount)
+        val animatedProgress by animateFloatAsState(
+            targetValue = summary.progress,
+            animationSpec = spring(stiffness = Spring.StiffnessLow),
+        )
         Box(modifier = modifier) {
             Surface(
                 onClick = { showMenu = !showMenu },
@@ -1514,7 +1532,6 @@ private fun TopBarPlaybackProgress(color: Color) {
         drawRect(color.copy(alpha = 0.2f))
         drawRect(
             color,
-            topLeft = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width * (1f - progress) else 0f, 0f),
             size = Size(size.width * progress, size.height),
         )
     }

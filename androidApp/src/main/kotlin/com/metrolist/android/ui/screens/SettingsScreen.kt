@@ -50,7 +50,7 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
 import com.metrolist.android.ui.components.AppIconSelectorDialog
-import com.metrolist.android.ui.components.getRegionFilteredAppIcons
+import com.metrolist.android.ui.components.getAvailableAppIcons
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.android.ui.player.CanvasCache
 import com.metrolist.android.ui.screens.settings.AndroidAboutScreen
@@ -154,7 +154,10 @@ fun SettingsScreen(
     val appUpdateState by AppUpdateManager.state.collectAsState()
     val configuration = LocalConfiguration.current
     var availableAppIcons by remember(context, configuration) {
-        mutableStateOf(getRegionFilteredAppIcons(context))
+        mutableStateOf(listOf(AppIcon.fromPreference(SharedPreferences.shared.appIcon)))
+    }
+    LaunchedEffect(context, configuration) {
+        availableAppIcons = withContext(Dispatchers.IO) { getAvailableAppIcons(context) }
     }
     val systemLocale = remember(configuration) { AppLocale.systemLocale(context) }
     val systemDefaultLabel = stringResource(Res.string.app_language_system)
@@ -206,7 +209,10 @@ fun SettingsScreen(
             )
         }
     val customFontFile = SharedPreferences.shared.androidCustomFontFile
-    val hasCustomFont = AppFontManager.hasImportedFont(context, customFontFile)
+    var hasCustomFont by remember(context, customFontFile) { mutableStateOf(!customFontFile.isNullOrBlank()) }
+    LaunchedEffect(context, customFontFile) {
+        hasCustomFont = withContext(Dispatchers.IO) { AppFontManager.hasImportedFont(context, customFontFile) }
+    }
     var downloadingFontId by remember { mutableStateOf<String?>(null) }
     var installedFontIds by remember { mutableStateOf<Set<String>?>(null) }
     val importCustomFontLabel = stringResource(Res.string.app_font_import_custom)
@@ -342,7 +348,9 @@ fun SettingsScreen(
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     updateStorageStats()
-                    availableAppIcons = getRegionFilteredAppIcons(context)
+                    scope.launch {
+                        availableAppIcons = withContext(Dispatchers.IO) { getAvailableAppIcons(context) }
+                    }
                 }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -470,7 +478,7 @@ fun SettingsScreen(
                             SettingsHostChoice.APP_ICON to appIconChoices,
                         ),
                     onAppIconClick = {
-                        availableAppIcons = getRegionFilteredAppIcons(context)
+                        availableAppIcons = getAvailableAppIcons(context)
                         showAppIconDialog = true
                     },
                     onHostChoiceSelected = { choice, selected ->
